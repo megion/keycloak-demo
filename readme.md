@@ -1,5 +1,3 @@
-## 11. Commands
-
 ### Start MyApp with Docker Compose
 
 From the project root, run `docker compose up -d --build`. The `provision`
@@ -39,10 +37,44 @@ pnpm run format      # prettier --write: src/**/*.{ts,html,css} + angular.json, 
 pnpm run format:check # prettier --check, exits 0 when every file is already formatted
 ```
 
-**Compose diagnostics** (in the project root):
+**Run project in production (use docker compose)** (in the project root):
 ```bash
-docker compose config --quiet
-docker compose ps -a
-docker compose logs -f keycloak provision
+docker compose up --build            # db → keycloak → provision → backend → frontend
+docker compose up -d --build backend # reload backend docker after change backend code
+# docker compose config --quiet
+# docker compose ps -a
+# docker compose logs -f keycloak provision
 ```
 
+**Frontend development**:
+```bash
+docker compose up --build # run docker: db → keycloak → provision → backend → frontend
+docker compose stop frontend # stop frontend docker, freeing port 4200. `db`, `keycloak`, `provision`, `backend` keep running
+cd ./frontend
+pnpm start          # `ng serve` with the **development** configuration and `proxyConfig: proxy.conf.json` (from `frontend/angular.json:49-53`)
+
+# production build and deploy to container
+cd frontend && pnpm run watch      # incremental build only, no server
+cd frontend && pnpm test           # Vitest via ng test
+cd frontend && pnpm run lint
+cd frontend && pnpm run build      # production bundle → dist/myapp-frontend/browser
+docker compose up -d frontend      # bring the nginx container back (port 4200: only one at a time)
+docker compose stop frontend       # stop it again for host development
+```
+
+- `frontend/src/app/config.ts` already uses `API_BASE_URL = '/api'`; `proxy.conf.json` maps `/api` → `http://localhost:3000`, which is the backend container's published port. So requests are same-origin — CORS (`ALLOWED_ORIGINS: http://localhost:4200`) is not exercised in dev mode.
+- Keycloak URLs (`http://localhost:8080`) and the registered redirect URIs (`http://localhost:4200`, `/`, `/login`, `/user-info`) are unchanged.
+
+
+**Backend development**:
+
+```bash
+cp backend/.env.example backend/.env   # KEYCLOAK_URL=http://localhost:8080 (host-side Keycloak)
+docker compose stop backend            # frees 3000
+cd backend && pnpm run dev            # tsx watch src/server.ts
+```
+The proxy target in `proxy.conf.json` (`http://localhost:3000`) stays the same. `pnpm start` in `backend/` rebuilds `dist/` first (`prestart`), so it never runs a stale build (§8.1).
+
+**Одна оговорка о демо-данных (не связана с dev-сервером)**
+
+Карточка профиля показывает `Department: —`, `Email: alice@xx.com` «not verified», пустые Groups — это **живой realm в волюме**, а не `infra/myapp-realm.json` (в котором есть `department=Finance`, `alice@example.com`, `emailVerified: true`). Импорт при старте пропускает уже существующий realm (см. комментарий в `infra/provision-keycloak.sh:21-22`), поэтому правки JSON не попадают в работающий realm. Для сброса: `docker compose down -v && docker compose up -d` (чистый импорт), затем `docker compose up --force-recreate provision`, чтобы заново применить мапперы и выдачу роли `view-users`.
