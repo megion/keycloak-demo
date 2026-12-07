@@ -10,16 +10,23 @@ both new and existing `myapp` realms. It uses the existing PostgreSQL volume.
   `master` realm and the bootstrap account `admin` / `admin` on a fresh setup.
 - [Backend health](http://localhost:3000/api/health) checks service-account token
   issuance. Open the profile in MyApp to verify the full sign-in flow.
+- Every Keycloak **Admin REST** call the backend makes is written by hand in
+  `backend/rests/src/keycloak-api.ts` (one function per endpoint, local response
+  interfaces). The OpenAPI-generated types (`backend/rests/src/keycloak-admin-api.d.ts`)
+  were removed on 2026-12-07; `backend/keycloak-api/openapi.json` is kept as a
+  reference document (`backend/keycloak-api/README.md` explains how to refresh it).
+  OIDC endpoints (token, discovery, JWKS) were never part of that spec and stay
+  plain `fetch` calls.
 
-**Backend** (in `backend/`):
+**Backend** (in `backend/rests/`):
 ```bash
-pnpm install         # corepack runs the pinned pnpm 12.23.0; layout settings come from pnpm-workspace.yaml
+pnpm install         # corepack runs the pinned pnpm 12.23.0; layout settings come from backend/pnpm-workspace.yaml
 pnpm run build       # tsc -p tsconfig.json → dist/  (always run before pnpm start)
 pnpm run dev        # tsx watch src/server.ts (no dist needed)
-pnpm test           # jest (8 tests, ~1s, passes)
+pnpm test           # jest (25 tests in 4 suites, ~2s, passes)
 pnpm run lint       # eslint src test → green (0 problems)
 pnpm run lint:fix   # eslint src test --fix
-pnpm start          # node dist/server.js  ← requires a fresh build (§8.1)
+pnpm start          # prestart rebuilds dist, then node dist/server.js (§8.1)
 pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, jest.config.js, package.json, tsconfig.json, tsconfig.test.json
 pnpm run format:check # prettier --check, exits 0 when every file is already formatted
 ```
@@ -48,8 +55,10 @@ docker compose up -d --build backend # reload backend docker after change backen
 
 **Frontend development**:
 ```bash
-docker compose up --build # run docker: db → keycloak → provision → backend → frontend
-docker compose stop frontend # stop frontend docker, freeing port 4200. `db`, `keycloak`, `provision`, `backend` keep running
+# run docker: db → keycloak → provision → backend → frontend
+docker compose up --build 
+# stop frontend docker, freeing port 4200. `db`, `keycloak`, `provision`, `backend` keep running
+docker compose stop frontend 
 cd ./frontend
 pnpm start          # `ng serve` with the **development** configuration and `proxyConfig: proxy.conf.json` (from `frontend/angular.json:49-53`)
 
@@ -69,11 +78,11 @@ docker compose stop frontend       # stop it again for host development
 **Backend development**:
 
 ```bash
-cp backend/.env.example backend/.env   # KEYCLOAK_URL=http://localhost:8080 (host-side Keycloak)
+cp backend/rests/.env.example backend/rests/.env   # KEYCLOAK_URL=http://localhost:8080 (host-side Keycloak)
 docker compose stop backend            # frees 3000
-cd backend && pnpm run dev            # tsx watch src/server.ts
+cd backend/rests && pnpm run dev     # tsx watch src/server.ts
 ```
-The proxy target in `proxy.conf.json` (`http://localhost:3000`) stays the same. `pnpm start` in `backend/` rebuilds `dist/` first (`prestart`), so it never runs a stale build (§8.1).
+The proxy target in `proxy.conf.json` (`http://localhost:3000`) stays the same. `pnpm start` in `backend/rests/` rebuilds `dist/` first (`prestart`), so it never runs a stale build (§8.1).
 
 **Одна оговорка о демо-данных (не связана с dev-сервером)**
 

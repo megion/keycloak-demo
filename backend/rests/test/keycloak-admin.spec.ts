@@ -9,7 +9,13 @@ describe('buildUserInfo', () => {
     ],
     [undefined, []],
   ])('returns the token audience %j as an array', (aud, expected) => {
-    const profile = { id: 'alice', username: 'alice' };
+    const profile = {
+      id: 'alice',
+      username: 'alice',
+      realmRoles: [],
+      groupMembers: [],
+      attributes: {},
+    };
 
     expect(buildUserInfo({ aud }, profile, []).audience).toEqual(expected);
   });

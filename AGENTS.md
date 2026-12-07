@@ -1,6 +1,6 @@
 # AGENTS.md — handover document for `keyclock-demo` ("MyApp")
 
-Author: outgoing senior engineer. Last verified: 2026-11-26.
+Author: outgoing senior engineer. Last verified: 2026-11-26, re-verified 2026-12-03 after the backend was refactored so that **every Keycloak Admin REST call is driven by the vendored OpenAPI spec** (§6, §8.16).
 Everything below was checked by running the build, the tests, the config validators and a live Keycloak 26.0.8 — not copied from comments. §8 states which claims were executed and which are code-reading findings.
 
 Read this file before touching anything. It replaces `avante.md` (see §12).
@@ -15,21 +15,22 @@ It is a three-part stack that demonstrates one thing end-to-end: **how an Angula
 - No application database, no orders, no catalog, no Java/JavaEE code. PostgreSQL exists only as Keycloak's own datastore.
 - Two pages: `/login` and `/user-info`. Three REST endpoints: `/api/health`, `/api/user-info`, `/api/users/:id`.
 - Demo quality: it works for a happy path with two hardcoded users. It is **not** production-ready (see §9).
-- Git was initialized during this handover (2026-11-26): branch `main`, one commit (`18a62ea`), tag `backend-working`. There is **no history before that commit** — do not assume any.
+- Git was initialized during this handover (2026-11-26): branch `main`, tag `backend-working` → `18a62ea` (the initial commit). `main` now has 9 commits (the newest two, 2026-12-03, are the OpenAPI refactor and its doc sync) and is **two commits ahead of `origin/main`** — neither has been pushed. There is **no history before `18a62ea`** — do not assume any. Two local branches diverge from `main` and are **not merged**: `fix_docker` (`43861a9`, 2026-11-27) and `fix2_by_local_llm` (`4172b88`, 2026-11-30); they lack `infra/provision-keycloak.sh` and carry older infra files. `fix-ui-keycloak-login` points at `937f64a`, which is an ancestor of `main`. Treat `main` as the source of truth.
 
 Current state of the code (verified):
 
 | Area | Status |
 |---|---|
 | Package manager | **pnpm 12.23.0** (migrated from npm on 2026-11-26, pinned via `packageManager` in both `package.json` files, run through corepack). Backend install/build/tests green; frontend install green; the backend Docker image builds and serves `/api/health` |
-| Backend TypeScript | compiles clean (`pnpm run build` → no errors), 8 Jest tests pass |
-| Backend `dist/` | rebuilt during this handover (2026-11-26), now matches `src`; it was stale before and broken against Keycloak 26 (see §8.1) |
-| Frontend | **cannot build** — `pnpm install` succeeds, `pnpm run build` fails on the TypeScript version pin; see §8.2 |
+| Backend TypeScript | compiles clean (`pnpm run build` → no errors), 25 Jest tests pass in 4 suites (`auth`, `jwt`, `keycloak-admin`, `keycloak-api`) |
+| Backend `dist/` | matches `src` (verified byte-for-byte against a fresh `tsc`); `"prestart": "pnpm run build"` makes `pnpm start` rebuild first (§8.1) |
+| Keycloak Admin REST calls | **every** Admin API request (user, realm roles, groups, attributes) goes through `rests/src/keycloak-api.ts`, a hand-written Admin REST client with local response interfaces; the OpenAPI-generated types (`rests/src/keycloak-admin-api.d.ts`) were removed on 2026-12-07 (§6, §8.16) |
+| Frontend | builds green (`pnpm run build`, `pnpm test` → 7 Vitest tests) — the dependency pins were fixed on 2026-11-27 (§8.2) |
 | docker-compose.yml | valid (`docker compose config` exits 0), Keycloak/Postgres/provision/backend services are consistent |
-| Frontend Dockerfile | its `RUN pnpm run build` fails for the same TypeScript reason (§8.2 reproduced locally; the image build itself was not run) |
-| Keycloak container | starts fine (26.0.8, realm imported) but reports **unhealthy forever** — the healthcheck script compares a CRLF line (§8.11), so `provision` never runs |
-| `GET /api/user-info` | **broken out of the box** — the service account lacks Admin API permissions (§5, §8.11) and the token has no `sub` claim (§8.12) |
-| `GET /api/users/:id`, `/api/health`, 401/403/404 paths | **verified working** once the service account is granted `realm-management` → `manage-users` |
+| Frontend Dockerfile | `RUN pnpm run build` is unblocked by the fixed pins (§8.2 reproduced locally; the image build itself has not been run) |
+| Keycloak container | starts fine (26.0.8, realm imported) and reports **healthy** — the healthcheck bug (§8.11) is fixed, so `provision` runs and grants the service account `view-users` |
+| `GET /api/user-info` | **verified working** — the token carries `sub` (§8.12) and the service account has Admin API read access (§5); returns alice's full profile |
+| `GET /api/users/:id`, `/api/health`, 401/403/404 paths | **verified working**: `/api/users/:id` returns real roles, groups and attributes (§8.13 fixed); `createdAt`/`lastLogin` stay `null` |
 
 ---
 
@@ -42,13 +43,18 @@ keyclock-demo/
 ├── avante.md                    # legacy AI-plugin prompt, superseded (§12)
 ├── infra/
 │   ├── myapp-realm.json         # Keycloak realm "myapp" (228 lines) — imported on Keycloak start
-│   └── keycloak-healthcheck.sh  # health probe for the Keycloak container (management port 9000)
+│   ├── keycloak-healthcheck.sh  # health probe for the Keycloak container (management port 9000)
+│   └── provision-keycloak.sh    # post-import kcadm.sh fixes: redirect URIs, token mappers, service-account grant
 ├── backend/
-│   ├── src/        server.ts config.ts routes.ts auth.ts jwt.ts keycloak-admin.ts errors.ts
-│   ├── test/       auth.spec.ts jwt.spec.ts          (Jest)
-│   ├── dist/       compiled output (gitignored; rebuilt 2026-11-26 — see §8.1)
-│   ├── package.json  pnpm-lock.yaml  pnpm-workspace.yaml  jest.config.js  eslint.config.ts  tsconfig.json  tsconfig.test.json  Dockerfile  .env.example  .gitignore  .prettierrc  .prettierignore
-│   └── node_modules/  (pnpm, isolated layout with @types hoisted; gitignored)
+│   ├── package.json  pnpm-lock.yaml  pnpm-workspace.yaml  .gitignore  .prettierrc  .prettierignore
+│   ├── keycloak-api/  workspace package: openapi.json (vendored Keycloak Admin OpenAPI spec, reference only, §8.16) + openapitools.json + config.yaml + generators/ + README.md + package.json + tsconfig.json
+│   ├── rests/  the backend package
+│   │   ├── src/        server.ts config.ts routes.ts auth.ts jwt.ts keycloak-api.ts keycloak-admin.ts errors.ts
+│   │   ├── test/       auth.spec.ts jwt.spec.ts keycloak-admin.spec.ts keycloak-api.spec.ts  (Jest)
+│   │   ├── dist/       compiled output (gitignored; `prestart` rebuilds it — see §8.1)
+│   │   ├── package.json  jest.config.js  eslint.config.ts  tsconfig.json  tsconfig.test.json  Dockerfile  .env.example  .env (gitignored)
+│   │   └── node_modules/  (pnpm, isolated layout with @types hoisted; gitignored)
+│   └── node_modules/  (workspace root; gitignored)
 └── frontend/
     ├── src/main.ts  src/index.html  src/styles.css
     ├── src/app/       app.component.ts app.component.html app.config.ts app.routes.ts config.ts
@@ -60,11 +66,12 @@ keyclock-demo/
 ```
 
 Naming conventions that must be preserved:
-- `backend/src/*.ts` → `backend/dist/*.js` one-to-one (CommonJS output, `tsc` only).
+- `backend/rests/src/*.ts` → `backend/rests/dist/*.js` one-to-one (CommonJS output, `tsc` only).
 - `*.spec.ts` is the test file suffix in both halves of the project.
 - All realm/client identifiers are prefixed `myapp-` (`myapp-frontend`, `myapp-backend`, `myapp-cli`).
 - All Angular components are standalone (no NgModule, no `AppModule`).
 - Package manager is **pnpm 12.23.0**, pinned in the `packageManager` field of each `package.json` (corepack runs it). pnpm 12 reads its layout/build settings from each project's `pnpm-workspace.yaml`, not from `.npmrc`, so keep those files in sync with the toolchain.
+- Every Keycloak **Admin REST** call is one exported function in `backend/rests/src/keycloak-api.ts` that names the Keycloak endpoint it calls and returns a locally declared response interface (`KeycloakUser`/`KeycloakGroup`/`KeycloakRole`); keep the URL, the path/query parameters and the response type in the source, never generated from an OpenAPI document (§10, §8.16).
 
 ---
 
@@ -97,8 +104,11 @@ Backend (Express 5)
    ├─ auth.ts        reads the Bearer header
    ├─ jwt.ts         verifies signature against Keycloak's JWKS + issuer + audience "myapp-backend"
    ├─ auth.ts        requireRealmRole('user' | 'admin') reads the realmRoles claim
-   └─ keycloak-admin.ts  uses its OWN service-account token (client_credentials) to call
-        Keycloak Admin REST API (/admin/realms/myapp/users/{id}, /groups)
+   └─ keycloak-api.ts  uses its OWN service-account token (client_credentials) and calls the
+        Keycloak Admin REST API through hand-written endpoints
+        (/admin/realms/{realm}/users/{user-id}, …/users/{user-id}/role-mappings/realm,
+        …/users/{user-id}/groups, …/users/{user-id}/unmanagedAttributes, …/groups of the realm)
+        keycloak-admin.ts  assembles the profile from those endpoints and shapes the response
    ▼
 JSON response  { …UserInfo }   (errors: { code, message } with 401/403/404/502/500)
 ```
@@ -107,7 +117,7 @@ Two tokens exist and they are not interchangeable:
 1. the **user's** access token (audience `myapp-backend`) — proves who the caller is;
 2. the **backend's service-account** token — proves the backend is allowed to read Keycloak's Admin API.
 
-The backend never trusts claims from the SPA directly: it re-verifies the JWT cryptographically and fetches the profile from Keycloak (`keycloak-admin.ts:79`).
+The backend never trusts claims from the SPA directly: it re-verifies the JWT cryptographically and fetches the profile from Keycloak (`keycloak-admin.ts:76-94`).
 
 ---
 
@@ -127,26 +137,23 @@ The backend never trusts claims from the SPA directly: it re-verifies the JWT cr
 **Groups:** `MyApp users` (id `users`, role `user`), `MyApp administrators` (id `admins`, roles `user`+`admin`), `backend-service-accounts` (no id, no members — inert).
 
 **Client scope `myapp-backend-audience`** (lines 174–211) is the linchpin. It is listed in `defaultDefaultClientScopes` (line 220), so **every** access token issued in this realm carries:
-- `aud: ["myapp-backend"]` — via the `oidc-audience-mapper` — required by `jwt.ts:61-64`, otherwise `verifyAccessToken` throws 403;
-- `realmRoles: [...]` as a **flat** claim — via `oidc-usermodel-realm-role-mapper` with `claim.name: "realmRoles"` — required by `auth.ts:31`, otherwise every role check fails.
+- `aud: ["myapp-backend"]` — via the `oidc-audience-mapper` — required by `jwt.ts:70-73`, otherwise `verifyAccessToken` throws 403;
+- `realmRoles: [...]` as a **flat** claim — via `oidc-usermodel-realm-role-mapper` with `claim.name: "realmRoles"` — required by `auth.ts:46`, otherwise every role check fails.
 
 If you create a new realm, a new client, a new scope, or remove this scope from the defaults, the backend stops authenticating. Always re-import the realm after edits.
 
-**The import drops every built-in client scope.** Verified in the Keycloak startup log: twelve warnings of the form `Referenced client scope 'profile' doesn't exist` (profile, email, roles, web-origins, acr, basic, offline_access, microprofile-jwt, phone, address, organization) — they are referenced in `defaultDefaultClientScopes`/`defaultOptionalClientScopes` (lines 213–228) but do not exist at import time, so they are discarded. After import the realm has exactly two scopes: `offline_access` and `myapp-backend-audience`.
-Consequences of a live token (decoded payload of alice's access token): `scope: "myapp-backend-audience"`, and **no `sub`, no `preferred_username`, no `email`, no `name` claims**; `/realms/myapp/protocol/openid-connect/userinfo` returns an empty body. See §8.12 for the endpoints this breaks.
+**Built-in client scopes exist after startup, not at import time.** Verified in the Keycloak startup log: twelve warnings of the form `Referenced client scope 'profile' doesn't exist` (profile, email, roles, web-origins, acr, basic, offline_access, microprofile-jwt, phone, address, organization) — they are referenced in `defaultDefaultClientScopes`/`defaultOptionalClientScopes` (lines 213–228) but do not exist at import time. Keycloak 26 creates them during startup provisioning, so once the realm is up it holds eleven scopes: `profile`, `email`, `roles`, `web-origins`, `acr`, `basic`, `offline_access`, `microprofile-jwt`, `phone`, `address`, `organization` plus `myapp-backend-audience` (verified with `kcadm.sh get client-scopes -r myapp`).
+A live access token for alice (password grant via `myapp-cli`) carries `scope: "email profile myapp-backend-audience"` and the claims `sub`, `preferred_username`, `name`, `email`, `locale`, `acr` — `routes.ts:31` needs `sub`, `jwt.ts` needs `aud`, `auth.ts:46` needs `realmRoles`. `/realms/myapp/protocol/openid-connect/userinfo` returns an **empty body** (verified): the profile claims live in the token, not in the userinfo endpoint, so the SPA cannot read claims from it (§8.9).
 
-**The provisioning service in docker-compose.yml (lines 50–55)** is not optional — **and the role it assigns is the wrong one.** Verified on a live Keycloak 26.0.8:
+**The provisioning service in docker-compose.yml (lines 49–56)** is not optional: Keycloak creates the service-account user (`service-account-myapp-backend`) when the client is imported, and realm-import JSON cannot express its role mappings, so a `kcadm.sh` step is required. It runs `infra/provision-keycloak.sh`, verified on a live Keycloak 26.0.8:
+- fixes the SPA's redirect URIs (adds `http://localhost:4200/`, keeps the registered ones);
+- adds the `sub`, `preferred_username` and `email` protocol mappers to `myapp-backend-audience` (idempotent: mappers already present are preserved);
+- grants the service account `realm-management` → **`view-users`** (read-only).
 
-Keycloak creates the service-account user (`service-account-myapp-backend`) when the client is imported, and realm-import JSON cannot express its role mappings, so a provisioning step is required. The compose line grants the **realm role `admin`**, which is declared in the realm JSON as a plain, non-composite role — it grants **nothing** to the Admin REST API. With only that role, `/admin/realms/myapp/users` and `/admin/realms/myapp/groups` return **HTTP 403** for the service-account token, and `/api/user-info` / `/api/users/:id` fail with `502 keycloak_upstream_error`. Alice's own token (holding realm `admin`) is also rejected by the Admin API — the realm's `admin` role is not Keycloak's built-in composite `admin` role.
-
-**The verified working grant** is a `realm-management` client role:
-```bash
-kcadm.sh add-roles -r myapp --uusername service-account-myapp-backend --cclientid realm-management --rolename manage-users
-```
-After this, the Admin API returns 200 and `/api/users/:id` returns a real profile. Use `view-users` instead of `manage-users` for a read-only backend (safer, see §9). Replace the compose `provision` entry point accordingly. The grant persists across `docker compose restart keycloak` (the realm re-import does not remove role mappings that are not in the JSON) — verified.
+The **realm role `admin`** (the grant this compose file used before the handover) grants **nothing** to the Admin REST API: it is a plain, non-composite role, `/admin/realms/myapp/users` returns **403** for a token holding it, and `/api/user-info` / `/api/users/:id` fail with `502 keycloak_upstream_error`. Alice's own token (realm `admin`) is also rejected by the Admin API — the realm's `admin` role is not Keycloak's built-in composite `admin` role. With `view-users`, `/admin/realms/myapp/users/{id}`, `…/role-mappings/realm`, `…/groups` and `…/unmanagedAttributes` all return 200, and `/api/user-info` / `/api/users/:id` return real profiles. `manage-users` is the write-access equivalent; the backend only reads, so `view-users` is the right grant (§9). The grant persists across `docker compose restart keycloak` (the realm re-import does not remove role mappings that are not in the JSON) — verified.
 
 **Keycloak 26 specifics that changed the code:**
-- no `/realms/{realm}/token` shorthand → `keycloak-admin.ts:61` uses `/protocol/openid-connect/token`;
+- no `/realms/{realm}/token` shorthand → `keycloak-api.ts:67-98` (`getServiceAccountToken`) uses `/protocol/openid-connect/token`;
 - no built-in master-realm `admin` user → bootstrap via `KC_BOOTSTRAP_ADMIN_USERNAME` / `KC_BOOTSTRAP_ADMIN_PASSWORD`;
 - health endpoints live on the management port (9000) and the image has no `curl` → `infra/keycloak-healthcheck.sh` uses bash's `/dev/tcp`.
 
@@ -156,18 +163,19 @@ After this, the Admin API returns 200 and `/api/users/:id` returns a real profil
 
 | File | Responsibility | Key symbols |
 |---|---|---|
-| `backend/src/config.ts` | env-driven config with docker-compose defaults | `config` (port, keycloakUrl, realm, backendClientId, backendClientSecret, allowedOrigins) |
-| `backend/src/errors.ts` | canonical API error type + factories | `ApiError` (status, code, message); `unauthorized`/`forbidden`/`notFound`/`upstreamError` |
-| `backend/src/jwt.ts` | OpenID discovery (cached), remote JWKS (cached per URI), JWT verification, role helpers | `loadOpenIdConfig`, `warmUpOpenIdConfig`, `getJwks`, `verifyClaims`, `verifyAccessToken`, `extractRealmRoles`, `hasRealmRole` |
-| `backend/src/auth.ts` | Express middleware; attaches verified claims to `req.authClaims` (module augmentation) | `requireAuth`, `requireRealmRole(role)` |
-| `backend/src/keycloak-admin.ts` | service-account token (cached), Admin REST API calls, response shaping | `getServiceAccountToken`, `fetchUserProfile`, `listGroups`, `isoTimestamp`, `buildUserInfo`, `toUserProfile` |
-| `backend/src/routes.ts` | the three endpoints | `apiRouter` |
-| `backend/src/server.ts` | logging, error handler, `createApp()` (exported for tests), `main()` | `createApp`, `errorHandler` |
+| `backend/rests/src/config.ts` | env-driven config with docker-compose defaults | `config` (port, keycloakUrl, realm, backendClientId, backendClientSecret, allowedOrigins) |
+| `backend/rests/src/errors.ts` | canonical API error type + factories | `ApiError` (status, code, message); `unauthorized`/`forbidden`/`notFound`/`upstreamError` |
+| `backend/rests/src/jwt.ts` | OpenID discovery (cached), remote JWKS (cached per URI), JWT verification, role helpers | `loadOpenIdConfig`, `warmUpOpenIdConfig`, `getJwks`, `verifyClaims`, `verifyAccessToken`, `extractRealmRoles`, `hasRealmRole` |
+| `backend/rests/src/auth.ts` | Express middleware; attaches verified claims to `req.authClaims` (module augmentation) | `requireAuth`, `requireRealmRole(role)` |
+| `backend/rests/src/keycloak-api.ts` | hand-written transport for the Admin REST API: one function per Keycloak endpoint, cached service-account token (10 s margin), URL/query builder, status → `ApiError` mapping, 401 refresh-and-retry, local response interfaces | `KeycloakRole`/`KeycloakGroup`/`KeycloakUser`, `AdminQuery`, `getServiceAccountToken`, `invalidateServiceAccountToken`, `adminGet`, `usersPath`, `getUser`, `getRealmRoleMappings`, `getUserGroups`, `getUserAttributes`, `getGroups`, `fetchClientRoleMappings` |
+| `backend/rests/src/keycloak-admin.ts` | profile assembly (representation + realm roles + groups + attributes) and response shaping | `KeycloakUserProfile`, `UserInfo`, `UserProfile`, `fetchUserProfile`, `listGroups`, `isoTimestamp`, `buildUserInfo`, `toUserProfile` |
+| `backend/rests/src/routes.ts` | the three endpoints | `apiRouter` |
+| `backend/rests/src/server.ts` | logging, error handler, `createApp()` (exported for tests), `main()` | `createApp`, `errorHandler` |
 
 Endpoint contract (all under `/api`):
-- `GET /api/health` — unauthenticated. Returns `{ status:'UP', keycloak, realm }`. **It fetches the backend's service-account token first** (`routes.ts:15`), so it fails with 502 `keycloak_upstream_error` when Keycloak rejects the client-credentials request, and 500 when Keycloak is unreachable. Note that it returns UP even when the Admin API is unusable (§5) — token issuance and Admin API permission are separate things.
-- `GET /api/user-info` — `requireAuth` + `requireRealmRole('user')`. Profile assembled from claims + Keycloak.
-- `GET /api/users/:id` — `requireAuth` + `requireRealmRole('admin')`. Admin lookup of any realm user. Note that its `roles`, `attributes`, `createdAt` and `lastLogin` are structurally empty (§8.13).
+- `GET /api/health` — unauthenticated. Returns `{ status:'UP', keycloak, realm }`. **It fetches the backend's service-account token first** (`routes.ts:20` → `keycloak-api.ts:67-98`), so it fails with 502 `keycloak_upstream_error` when Keycloak rejects the client-credentials request, and 500 when Keycloak is unreachable. Note that it returns UP even when the Admin API is unusable (§5) — token issuance and Admin API permission are separate things.
+- `GET /api/user-info` — `requireAuth` + `requireRealmRole('user')`. Profile assembled from claims + the Admin REST endpoints in `keycloak-api.ts`; group memberships come from `…/users/{user-id}/groups`, not from the token (§8.5).
+- `GET /api/users/:id` — `requireAuth` + `requireRealmRole('admin')`. Admin lookup of any realm user. Its `roles`, `groups` and `attributes` are real (read from dedicated endpoints, §8.13); `createdAt`/`lastLogin` stay `null`.
 
 Error contract (never change the shape): `{ "code": <string>, "message": <string> }` with
 401 `unauthorized`, 403 `forbidden`, 404 `not_found`, 502 `keycloak_upstream_error`, 500 `internal_error`, 404 `not_found` for unmatched routes (`server.ts:27`).
@@ -178,7 +186,7 @@ Express 5 (`express ^5.1.0`) is used deliberately: it catches rejected promises 
 
 ## 7. Frontend module map
 
-Angular **22**, standalone components, signals, **zoneless change detection** (`app.config.ts:14`), functional guards via `canMatch`, `provideHttpClient(withFetch())` (fetch-based interceptor style), app bootstrap via `provideAppInitializer` so Keycloak is initialized before the first navigation.
+Angular **22**, standalone components, signals, **zoneless change detection** (`app.config.ts:20`), functional guards via `canMatch`, `provideHttpClient()` (the fetch-based interceptor is not enabled), app bootstrap via `provideAppInitializer` (`app.config.ts:23`) so Keycloak is initialized before the first navigation.
 
 | File | Responsibility |
 |---|---|
@@ -193,18 +201,18 @@ Angular **22**, standalone components, signals, **zoneless change detection** (`
 | `frontend/src/app/pages/user-info/user-info.service.spec.ts` | Vitest test with a fake Keycloak service and an HTTP interceptor stub |
 
 Response shape `UserInfo` is duplicated in two places and must stay in sync:
-`frontend/src/app/pages/user-info/user-info.service.ts:8-26` and `backend/src/keycloak-admin.ts:31-49`.
+`frontend/src/app/pages/user-info/user-info.service.ts:8-26` and `backend/rests/src/keycloak-admin.ts:32-50`. The shape of `GET /api/users/:id` is `UserProfile` (`backend/rests/src/keycloak-admin.ts:53-67`); the frontend has no matching type yet (§8.4).
 
 ---
 
 ## 8. Known blockers, bugs and gotchas
-Items 8.1, 8.2, 8.11, 8.12, 8.13, 8.14 and 8.15 were reproduced by running the build, the toolchain (npm and pnpm), `ng test`, and a live Keycloak 26.0.8; 8.15 was reproduced in a browser against `ng serve`. Items 8.3–8.10 are findings from reading the code and the realm/config files; 8.6 is documented Keycloak behavior that this realm's JSON does not implement.
+Items 8.1, 8.2, 8.11, 8.12, 8.13, 8.14, 8.15, 8.16 and 8.17 were reproduced by running the build, the toolchain (npm and pnpm), `ng test`, `pnpm test` and a live Keycloak 26.0.8; 8.15 was reproduced in a browser against `ng serve`. Items 8.3–8.10 are findings from reading the code and the realm/config files; 8.6 is documented Keycloak behavior that this realm's JSON does not implement.
 
 ### 8.1 `backend/dist/` drifts from `src` — it was broken against Keycloak 26
 `dist/keycloak-admin.js` was built at 10:28 while `src/keycloak-admin.ts` was last edited at 14:14. The compiled file still called the removed Keycloak shorthand `/realms/myapp/token`; the source uses `/realms/myapp/protocol/openid-connect/token`.
 **Symptom:** `pnpm start` (`node dist/server.js`) fails with `502 keycloak_upstream_error`, and `/api/health` is useless.
 **I rebuilt `dist/` during this handover, so it currently matches `src` (verified byte-identical to a fresh `tsc` run).** The drift will reappear as soon as anyone edits `src` without rebuilding.
-**Rule:** `pnpm run build` before every `pnpm start`. `dist/` is gitignored; treat it as disposable, never as source. If you add a `prestart` script, this class of bug disappears.
+**Rule:** `pnpm run build` before every `pnpm start`. `dist/` is gitignored; treat it as disposable, never as source. **Fixed (2026-12-03):** `backend/package.json` has `"prestart": "pnpm run build"`, so `pnpm start` rebuilds first (verified: `pnpm start` runs `tsc`, then `node dist/server.js`, and `/api/health` answers 200).
 
 ### 8.2 The frontend toolchain is pinned to versions that cannot build
 `frontend/package.json` declares `typescript: ~5.9.2` and `vitest: ^0.1.6`.
@@ -212,39 +220,38 @@ Items 8.1, 8.2, 8.11, 8.12, 8.13, 8.14 and 8.15 were reproduced by running the b
 - `@angular/build:unit-test` peer-requires **vitest `^4.0.8 || ^5.0.0`**. `vitest@0.1.6` does not exist in the npm registry (pnpm resolves it to `0.1.27`).
 - The npm lockfile is gone after the pnpm migration (2026-11-26): `frontend/pnpm-lock.yaml` is committed and `pnpm install` completes cleanly — the peer conflicts are warnings, not `ERESOLVE` aborts.
 
-**Fix:** set `"typescript": "~6.0.3"` and `"vitest": "^4.0.8"` in `frontend/package.json`, then `pnpm install` and commit the refreshed lockfile.
-This also unblocks `frontend/Dockerfile`, whose `RUN pnpm run build` currently fails → the `frontend` image in docker-compose cannot be built.
+**Fixed (2026-11-27):** `frontend/package.json` pins `typescript ^6.0.0` and `vitest ^5.1.2` (installed 6.0.3 and 5.1.2); `pnpm install`, `pnpm run build` and `pnpm test` are green, and `frontend/Dockerfile`'s `RUN pnpm run build` is unblocked (the image build itself has not been run).
 
-### 8.3 The login form collects credentials that are never used
-`login.component.ts` builds a signal form (`form()` with `required`/`email`/`minLength` rules) around the `credentials` model signal, and its submission action discards the values and calls `auth.login()`, which sends the browser to Keycloak's own login page. Users type a password into a form that does nothing, then have to type it again on Keycloak's page.
-**Recommendation:** keep the Keycloak redirect, drop the local inputs (a single "Sign in" button), or forward the typed username to `keycloak.login({ username: ... })` as a pre-filled hint. Do not implement a password grant here — that is `myapp-cli`'s purpose and it is a deliberate anti-pattern.
+### 8.3 The login form collected credentials that were never used (fixed)
+`login.component.ts` used to build a signal form (`form()` with `required`/`email`/`minLength` rules) whose submission discarded the values and called `auth.login()`, sending the browser to Keycloak's own login page. Users typed a password into a form that did nothing, then had to type it again on Keycloak's page.
+**Fixed (commit `937f64a`):** the form is gone. `login.component.html` is a card with one button ("Sign in with Keycloak") that calls `auth.login()`; `login.component.spec.ts` covers the guards around the page. Do not implement a password grant here — that is `myapp-cli`'s purpose and it is a deliberate anti-pattern.
 
 ### 8.4 `GET /api/users/:id` returns a different shape than its TypeScript type claims
-The backend returns `toUserProfile()` (`keycloak-admin.ts:138-152`): `id`, `username`, `fullName`, `firstName`, `lastName`, `email`, `emailVerified`, `enabled`, `roles`, `attributes`, `createdAt`, `lastLogin`.
-The frontend types the call as `Promise<UserInfo>` (`user-info.service.ts:48`), which promises `sub`, `groups`, `authTime`, `locale`, `audience`, `keycloakUrl`, `accountUrl` — fields the backend never sends.
-Nothing in the UI consumes `getUserById` yet; if you build the admin UI, introduce a separate `UserProfile` interface on the frontend.
+The backend returns `toUserProfile()` (`backend/rests/src/keycloak-admin.ts:139-162`): `id`, `username`, `fullName`, `firstName`, `lastName`, `email`, `emailVerified`, `enabled`, `roles`, `groups`, `attributes`, `createdAt`, `lastLogin`.
+The frontend types the call as `Promise<UserInfo>` (`user-info.service.ts:48`), which promises `sub`, `authTime`, `locale`, `audience`, `keycloakUrl`, `accountUrl` — fields the backend never sends.
+Nothing in the UI consumes `getUserById` yet; when the admin page is built (§13 item 9), introduce a `UserProfile` interface mirroring `backend/rests/src/keycloak-admin.ts:53-67`.
 
-### 8.5 The `groups` and `locale` fields are usually empty
-`routes.ts:23` filters Keycloak groups against `claims.groups`, and `buildUserInfo` reads `claims.locale`. Keycloak emits `groups` only under the **`microprofile-jwt`** optional scope and `locale` only under **`organization`** — both are listed in `defaultOptionalClientScopes` (lines 222–228) in the JSON, and per §5 **neither scope exists in the imported realm**, so these fields can never be populated today.
-**Symptom:** the user-info page shows roles but an empty Groups list; "Locale" shows `—`. The Vitest fixture (`user-info.service.spec.ts:17-18,23`) pretends they are populated.
-**Fix:** request the optional scopes explicitly in `keycloak.login({ scope: 'microprofile-jwt organization' })`, or drop the claims from the UI.
+### 8.5 `groups` comes from the Admin API now; `locale` is a claim
+`buildUserInfo` reads `claims.locale` (`backend/rests/src/keycloak-admin.ts:131`). Keycloak writes `groups` in the JWT only under the **`microprofile-jwt`** optional scope, so `routes.ts:35` takes the memberships from the Admin API operation `…/users/{user-id}/groups` (the §8.13 fix) — group data is real, not a claim. Verified live: alice and bob are **members of no group**, so `/api/user-info` reports `"groups":[]` even though the realm has three groups (`users`, `admins`, `backend-service-accounts`); the realm JSON never assigned the users to groups (§8.6).
+`locale` is populated in the current realm (alice's token carries `locale: "en"`), so the UI shows it; without the **`organization`** scope it is `null` ("—" in the template). The Vitest fixture (`user-info.service.spec.ts:17-18,23`) pretends groups/locale are populated.
+**Remaining work:** assign users to groups (§13 item 10) and, if memberships should be read from the token, request the optional scopes explicitly in `keycloak.login({ scope: 'microprofile-jwt organization' })`.
 
 ### 8.6 The `defaultGroup` group attribute does nothing
 The realm JSON marks group "MyApp users" with attribute `defaultGroup: ["true"]` (lines 85-89). Keycloak's default-group mechanism is a **realm-level** attribute `defaultGroup` pointing at a group id, not an attribute on a group. New users created through the admin console are therefore not added to any group.
 **Fix:** add `"attributes": { "defaultGroup": ["users"] }` to the realm object in `infra/myapp-realm.json`.
 
-### 8.7 Misleading comment in `jwt.ts`
-Lines 59–60 say Keycloak writes `aud: ["myapp-backend"]` "when the user holds the `myapp-backend-audience` realm role". There is no such realm role (`myapp-realm.json:9-18` defines only `user` and `admin`); the audience comes from the **client scope's protocol mapper**. The Vitest fixture (`user-info.service.spec.ts:17`) repeats the same mistake by listing `myapp-backend-audience` as a role. Correct the comment before someone builds role logic on it.
+### 8.7 Misleading comment in `jwt.ts` (fixed) and the frontend fixture (open)
+The comment in `jwt.ts` used to say Keycloak writes `aud: ["myapp-backend"]` "when the user holds the `myapp-backend-audience` realm role". **Fixed:** `jwt.ts:70` now reads "The myapp-backend-audience client scope adds the API audience to tokens" — there is no such realm role (`myapp-realm.json:9-18` defines only `user` and `admin`) and the audience comes from the **client scope's protocol mapper**. The Vitest fixture (`frontend/src/app/pages/user-info/user-info.service.spec.ts:17`) still lists `myapp-backend-audience` in `roles`; correct it before someone builds role logic on it.
 
 ### 8.8 Dead code to be aware of
-- `backend/src/config.ts:22-24` — the `if (!config.backendClientSecret)` guard never fires because the default value is non-empty. It only fires if someone sets `KC_BACKEND_CLIENT_SECRET=` to an empty string.
-- `backend/src/jwt.ts:85-93` — `extractRealmRoles`/`hasRealmRole` are used **only** by `test/jwt.spec.ts`; `auth.ts:31` reads `claims.realmRoles` inline. If you extend role checks, use the helpers and make `auth.ts` consistent.
+- `backend/rests/src/config.ts:29-31` — the `if (!config.backendClientSecret)` guard never fires because the default value is non-empty. It only fires if someone sets `KC_BACKEND_CLIENT_SECRET=` to an empty string.
+- `backend/rests/src/jwt.ts:94-103` — `extractRealmRoles`/`hasRealmRole` are used **only** by `test/jwt.spec.ts`; `auth.ts:46` reads `claims.realmRoles` inline. If you extend role checks, use the helpers and make `auth.ts` consistent.
 - Realm JSON client roles (`myapp-backend` → `admin`, lines 20-26) and group `backend-service-accounts` (lines 104-109) are declared but unused by any code path.
 - `backend/Dockerfile` runs `pnpm install --frozen-lockfile` (dev deps included) in the build stage, then `pnpm install --frozen-lockfile --prod` in the runtime stage — intentional, two installs; each stage starts with `corepack enable` so the `packageManager` pin picks pnpm 12.23.0. Verified: the image builds and the container serves `/api/health`.
 
 ### 8.9 Unicode bug in the JWT decoder
-`keycloak-auth.service.ts:73-76` decodes the payload with `atob`, which fails for non-Latin1 bytes (Cyrillic, accented names). Real users in a government deployment will hit this.
-**Fix:** decode with base64url → bytes → `new TextDecoder('utf-8').decode(...)`. Better: read claims from Keycloak's `/realms/myapp/protocol/openid-connect/userinfo` endpoint instead of decoding the JWT locally.
+`keycloak-auth.service.ts:85-88` (`decodeJwt`) decodes the payload with `atob`, which fails for non-Latin1 bytes (Cyrillic, accented names). Real users in a government deployment will hit this.
+**Fix:** decode with base64url → bytes → `new TextDecoder('utf-8').decode(...)`. Do not switch to Keycloak's `/realms/myapp/protocol/openid-connect/userinfo` — that endpoint returns an **empty body** in this realm (§5), so the claims have to come from the token.
 
 ### 8.10 docker-compose gaps
 - `backend` has **no healthcheck**, even though `/api/health` exists and its comment claims it is "used by docker healthchecks" (`routes.ts:13`). `frontend`'s `depends_on: backend` is unconditional.
@@ -263,25 +270,22 @@ read -t 10 status <&3
 status=${status%$'\r'}          # strip the carriage return from the HTTP status line
 [ "$status" = "HTTP/1.1 200 OK" ]
 ```
+**Fixed:** `infra/keycloak-healthcheck.sh` now strips the carriage return (`[ "${status%$'\r'}" = "HTTP/1.1 200 OK" ]`); verified inside the running container (exit 0) and `docker compose ps` reports `keycloak` as healthy, so `provision` runs.
 
-### 8.12 Access tokens in this realm have no `sub` claim (verified, breaks `/api/user-info`)
-`routes.ts:22` does `fetchUserProfile(claims.sub as string)`. A live access token for alice (password grant via `myapp-cli`) decodes to:
+### 8.12 Tokens used to have no `sub` claim (fixed — keep the mappers)
+`routes.ts:31` does `fetchUserProfile(claims.sub as string)`, so `sub` has to exist. **Fixed (2026-11-27, re-verified 2026-12-03):** `infra/provision-keycloak.sh` adds `sub`, `preferred_username` and `email` mappers to the `myapp-backend-audience` scope, and Keycloak 26 creates the built-in scopes at startup (§5). A live access token for alice (password grant via `myapp-cli`) decodes to:
 ```json
-{"exp":…,"iat":…,"jti":…,"iss":"http://localhost:8080/realms/myapp","aud":"myapp-backend","typ":"Bearer","azp":"myapp-cli","sid":"…","scope":"myapp-backend-audience","realmRoles":["admin","user"]}
+{"exp":…,"iat":…,"jti":…,"iss":"http://localhost:8080/realms/myapp","aud":"myapp-backend","sub":"alice","typ":"Bearer","azp":"myapp-cli","sid":"…","acr":"1","realm_access":{"roles":["admin","user"]},"scope":"email profile myapp-backend-audience","realmRoles":["admin","user"],"email_verified":false,"name":"Alice Anderson","preferred_username":"alice","locale":"en","given_name":"Alice","family_name":"Anderson","email":"alice@xx.com"}
 ```
-There is **no `sub`**, no `preferred_username`, no `email`, no `name` — the built-in scopes were dropped at import (§5). The endpoint therefore returns:
-```json
-{"code":"not_found","message":"User \"undefined\" not found in realm \"myapp\""}
-```
-The SPA is hit twice by the same defect: `app.component.ts:12` renders `auth.claims()?.['preferred_username']`, which is `undefined` → the header shows a blank username.
-**Two ways to fix:**
-1. Restore the missing scopes so tokens carry `sub`/`preferred_username`/`email` (declare `profile`, `email`, `basic`, `acr`, `web-origins`, `roles` in `clientScopes` with their protocol mappers, or create them post-import with `kcadm.sh create /client-scopes -r myapp`).
-2. Stop deriving the subject from the JWT: verify the token, then resolve the subject from the session (`sid`) / Keycloak's `userinfo`, or pass the user id explicitly. `keycloak-admin.ts` already fetches the authoritative profile; only the id lookup depends on `sub`.
+`/api/user-info` returns 200 with the full profile (§11) and the SPA header (`app.component.ts:12`) shows `preferred_username`.
+**Gotchas that remain:**
+- the realm in the running volume diverges from `infra/myapp-realm.json` because `--import-realm` skips an existing realm (`infra/provision-keycloak.sh:21-22`, and the demo-data note in `readme.md`): alice's live email is `alice@xx.com` and unverified, and her attributes are set live, not by the JSON. Reset with `docker compose down -v && docker compose up -d`, then `docker compose up --force-recreate provision`;
+- if the `sub` mapper is ever removed, `/api/user-info` answers `404 {"code":"not_found","message":"User \"undefined\" not found in realm \"myapp\"}` (the error contract holds); resolving the subject from the session (`sid`) is still an option, but Keycloak's `userinfo` endpoint is empty in this realm (§5).
 
-### 8.13 `GET /api/users/:id` can never report roles, attributes, createdAt or lastLogin (verified)
-`toUserProfile` (`keycloak-admin.ts:142-151`) reads `user.clientRoleMappings`, `user.attributes`, `user.createdTimestamp`, `user.lastAccess`. Keycloak 26's **single-user representation** (`GET /admin/realms/myapp/users/{id}`) does not contain any of those fields — verified with `jq keys` on a live response: the payload has only `access`, `disableableCredentialTypes`, `email`, `emailVerified`, `enabled`, `firstName`, `id`, `lastName`, `notBefore`, `requiredActions`, `totp`, `username`.
-**Symptom:** every `/api/users/:id` response shows `"roles":[]`, `"attributes":{}`, `"createdAt":null`, `"lastLogin":null` — even for alice, who holds `user` and `admin`. The `clientRoleMappings` fallback silently yields `[]` and realm roles are never read at all.
-**Fix:** fetch the extras from their dedicated endpoints: `/users/{id}/realm-role-mappings`, `/users/{id}/client-role-mappings`, `/users/{id}/groups`, `/users/{id}/attributes`. (`listGroups()` at `/admin/realms/myapp/groups` works and is what `/api/user-info` uses, so group data is available for the owner — just not for arbitrary users.)
+### 8.13 `GET /api/users/:id` used to report no roles, attributes, createdAt or lastLogin (fixed)
+`toUserProfile` used to read `user.clientRoleMappings`, `user.attributes`, `user.createdTimestamp`, `user.lastAccess`; Keycloak 26's **single-user representation** (`GET /admin/realms/myapp/users/{id}`) carries none of them — verified with `jq keys`: the payload has only `access`, `disableableCredentialTypes`, `email`, `emailVerified`, `enabled`, `firstName`, `id`, `lastName`, `notBefore`, `requiredActions`, `totp`, `username`. The old `clientRoleMappings` fallback silently yielded `[]` and realm roles were never read, so every `/api/users/:id` response showed `"roles":[]`, `"attributes":{}`, `"createdAt":null`, `"lastLogin":null` — even for alice, who holds `user` and `admin`.
+**Fixed (2026-12-03):** `fetchUserProfile` (`keycloak-admin.ts:71-90`) calls four OpenAPI operations in parallel — `…/users/{user-id}`, `…/role-mappings/realm`, `…/users/{user-id}/groups`, `…/users/{user-id}/unmanagedAttributes` — and the response carries real data (verified live): alice → `roles: ["user","admin"]`, `department=Finance`; bob → `roles: ["user"]`, `department=Operations`.
+**Open:** `createdAt` stays `null` (the representation has no `createdTimestamp` and the Admin API has no endpoint for it) and `lastLogin` stays `null` (`lastAccess` lives on the sessions resource `…/users/{user-id}/sessions`). Client role mappings are unreachable: `fetchClientRoleMappings` is exported, but it needs the client **UUID** ("client id, not clientId!") and with `view-users` the service account's `GET /admin/realms/myapp/clients` returns `[]` (permission-filtered) — verified live (§8.16).
 
 ### 8.14 pnpm's isolated layout hides `express-serve-static-core` from the type augmentation (verified, fixed in place)
 `auth.ts:5` declares `declare module 'express-serve-static-core'` to attach `authClaims` to Express's `Request`. npm's flat `node_modules` made that module resolvable from the project root, so it worked. pnpm's default `isolated` linker keeps `@types/express-serve-static-core` inside `node_modules/.pnpm`, so `tsc` silently drops the augmentation and every `req.authClaims` access fails with **TS2339** — `pnpm run build` fails and `auth.spec.ts` fails with 5 of 8 tests.
@@ -293,7 +297,18 @@ Do not "fix" this by rewriting the augmentation to target `'express'` — the Ro
 - `auth.claims()` is permanently `undefined` → the header shows no username (and §8.12 makes it blank for a second reason);
 - pressing "Sign in" with a valid form throws `TypeError: Cannot read properties of undefined (reading 'login')` at `keycloak-js/lib/keycloak.js:1289` — reproduced in a browser against `ng serve`. The SPA never reaches Keycloak's login page, so the demo's whole login path is dead and `/user-info` is unreachable.
 
-**Fix:** in `init()`, before setting `authenticated`, call `await this.keycloak.init({ onload: 'check-token' })` — `check-token` restores an existing session, which is what lets the SPA land on `/user-info` after Keycloak redirects back. `init()` is invoked from `provideAppInitializer` (`app.config.ts:18`), so it must finish before the first navigation.
+**Fixed (commit `937f64a`):** `init()` calls `await this.keycloak.init({ onLoad: 'check-sso', redirectUri: `${window.location.origin}/`, checkLoginIframe: false })` before setting `authenticated`/`accessToken`, and wires `onAuthLogout`, `onAuthRefreshSuccess` and `onAuthRefreshError` to the signals. `check-sso` restores an existing session silently, which is what lets the SPA land on `/user-info` after Keycloak redirects back. `init()` is invoked from `provideAppInitializer` (`app.config.ts:18`), so it must finish before the first navigation.
+
+### 8.16 What the vendored OpenAPI spec is and is not (changed 2026-12-07)
+- The OpenAPI-driven Admin API support the previous handover described (`ADMIN_OPERATIONS`, the generated `src/keycloak-admin-api.d.ts`, the `gen:api` script) **was removed**: `backend/rests/src/keycloak-api.ts` is now a hand-written Admin REST client — one exported function per Keycloak endpoint, its path, query parameters and response interface declared in the source. `backend/rests/src/keycloak-admin-api.d.ts` is deleted and nothing imports it.
+- The vendored document lives at `backend/keycloak-api/openapi.json` and is **reference only**. Keycloak publishes the Admin REST API OpenAPI document as a **preview** feature, served only at `https://www.keycloak.org/docs-api/latest/rest-api/openapi.json` (OpenAPI 3.0.3, Apache-2.0); version-pinned URLs (`docs-api/26.0/…`) return **404**. Provenance and refresh procedure: `backend/keycloak-api/README.md`.
+- The spec covers `{base url}/admin/realms` only. The OIDC endpoints the backend also uses — the token endpoint in `getServiceAccountToken` (`keycloak-api.ts:67-93`) and the discovery/JWKS in `jwt.ts` — were never in the spec, so they stay plain `fetch`.
+- The spec declares `GET /admin/realms/{realm}/users/{user-id}` as 200/403; the live server answers **404** for an unknown user. `assertOk` (`keycloak-api.ts:134-150`) maps 404 → `not_found` anyway, so the §6 error contract is preserved.
+- Keycloak's `UserRepresentation.groups` is an array of group **ids** (strings). `KeycloakUserProfile.groupMembers` holds full group representations, so the two must not be conflated (`keycloak-admin.ts:20-27`).
+- The `backend/keycloak-api/` package can still generate a `typescript-fetch` client (`pnpm run gen:api` → `keycloak-api/src/api`, gitignored); the backend does not consume it. When the spec is refreshed, re-check the hand-written paths, query names and response fields against it and re-run `pnpm test`.
+
+### 8.17 Lint/format rules after the OpenAPI removal (verified 2026-12-07)
+`src/keycloak-admin-api.d.ts` — machine output whose index signatures (`{ [key: string]: … }`) tripped `@typescript-eslint/consistent-indexed-object-style` — is deleted, so `backend/rests/eslint.config.ts` has no generated-file exception: it ignores `dist/**`, `node_modules/**` and its own file. The config lives in `rests/` because ESLint 10 resolves `files` patterns relative to the config file, and the lint/format scripts run from `rests/`. `pnpm run lint` reports 0 problems and `pnpm run format:check` exits 0. The vendored `openapi.json` is outside the format globs, so Prettier never reformats it.
 
 ---
 
@@ -304,7 +319,7 @@ Everything here is demo-grade and deliberately readable:
 - `KC_HTTP_ENABLED: "true"` — Keycloak runs plain HTTP, no TLS, no `KC_HOSTNAME` TLS setup.
 - `accessTokenLifespan: 300` (5 min) is reasonable; `ssoSessionMaxLifespan: 36000` (10 h).
 - CORS is restricted to a single origin (`http://localhost:4200`); add origins via `ALLOWED_ORIGINS` (comma-separated), never wildcard.
-- Privilege model: docker-compose grants the backend's service account the **realm `admin` role**, which (as verified in §5) is a plain non-composite role that grants nothing. The working grant is `realm-management` → `manage-users`, which is **write access** to every user in the realm. The backend code only reads, so prefer `view-users` (read-only) for a read-only API and never grant `realm-management` roles to end users. Alice's realm `admin` role is what `requireRealmRole('admin')` checks in the JWT; it is a *label* for the API, not a Keycloak privilege, and it does not let alice touch the Admin API.
+- Privilege model: `infra/provision-keycloak.sh` grants the backend's service account `realm-management` → **`view-users`** (read-only), which is the grant that makes the Admin API work (§5). The realm role `admin` grants **nothing** to the Admin API (plain, non-composite) and must never be treated as a privilege. Never grant `realm-management` roles to end users. Alice's realm `admin` role is what `requireRealmRole('admin')` checks in the JWT; it is a *label* for the API, not a Keycloak privilege, and it does not let alice touch the Admin API. Escalate to `manage-users` only if the backend starts writing to Keycloak.
 - ROPC (`myapp-cli`, password grant) exists only for curl demos. Do not let it become a login path: it bypasses PKCE and exposes passwords to the client secret.
 - Production checklist: TLS + published `KC_HOSTNAME`, secrets from an environment/vault (not the realm JSON), no realm-imported credentials, rotate client secrets, delete `myapp-cli`, audit who holds `admin`.
 
@@ -317,28 +332,30 @@ Everything here is demo-grade and deliberately readable:
 - **Every function and interface has a doc comment** — JSDoc-style, one or two lines, stating *why* the code exists (the comments in `avante.md` asking for JSDoc on complex functions is honored throughout).
 - **Errors are always thrown as `ApiError` factories** (`errors.ts`), never as bare `Error`. The response body shape `{ code, message }` is fixed.
 - **Naming:** middleware `requireX`, verification `verifyX`, fetch `fetchX`, list `listX`, shaping `buildX`/`toX`.
+- **Keycloak Admin REST calls are hand-written:** each Admin endpoint is one exported function in `backend/rests/src/keycloak-api.ts` (`getUser`, `getRealmRoleMappings`, `getUserGroups`, `getUserAttributes`, `getGroups`, `fetchClientRoleMappings`) built on `adminGet`; the path, the query parameters and the response interface (`KeycloakUser`/`KeycloakGroup`/`KeycloakRole`) are declared in the source. The OpenAPI registry and generated types were removed on 2026-12-07 (§8.16), so to add an Admin call, add a function that names the Keycloak endpoint and declares the response type. OIDC endpoints (token, discovery, JWKS) are not Admin REST resources and stay plain `fetch`.
 - **Angular:** standalone components, templates in sibling `.html` files (`templateUrl`), signals (`signal`, `computed`), `inject()` instead of constructor DI, functional guards (`canMatch`), lazy `loadComponent` for the user-info page, zoneless change detection, signal forms (`@angular/forms/signals`). Templates use the new `@if/@else/@for` syntax. No `NgModule`, no lifecycle hooks, no reactive forms (`ReactiveFormsModule`/`FormBuilder` are not used).
 - **CSS:** plain global stylesheet in `src/styles.css`, semantic class names (`.login-card`, `.profile-card`, `.badge role/group/verified/unverified`). Accessibility: `role="alert"` on error blocks, labelled inputs.
-- **Linting:** ESLint 10 flat config in **both** packages. `frontend/eslint.config.ts` is a TypeScript flat config — it was migrated from the `eslint.config.js` that `ng add @angular-eslint/schematics` generated (2026-11-27; the JS file is deleted, ESLint 10 picks `eslint.config.ts` on its own), with angular-eslint 22.8.0 and `@angular-eslint/builder` wired into `angular.json` as the `lint` target, and uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, `angular.configs.tsRecommended` (component/directive selectors must be prefixed `app`), `angular.configs.templateRecommended` and `templateAccessibility` on component templates. `backend/eslint.config.ts` (migrated from `eslint.config.mjs` on 2026-11-27, the same `defineConfig` pattern as the frontend) uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, and ignores `dist/**` and its own config file. Both add `eslint-config-prettier` (turns off every rule that conflicts with Prettier) and `eslint-plugin-prettier` with `'prettier/prettier': 'error'`, so formatting is enforced by the linter and `pnpm run lint:fix` reformats the file. Verified: the rule reports formatting errors (`"hello"` → `'hello'`) and `--fix` corrects them; accessibility rules report template issues (`<img>` without `alt`). Gotchas: (1) ESLint 10 rejects **nested `extends`**, so `eslint-plugin-prettier`'s `configs.recommended` preset cannot go in `extends` — register `plugins: { prettier: prettierPlugin }` and set the rule explicitly; (2) in the backend the base `no-unused-vars` does not understand TypeScript parameter properties and flags `ApiError`'s `public readonly status` / `public readonly code`, so it is set to `off` and `@typescript-eslint/no-unused-vars` with `argsIgnorePattern: '^_'` is used (`_next` in `errorHandler` stays legal); (3) `frontend/src/index.html` is plain HTML, not an Angular template — the template parser fails on it, so the `lint` builder's `lintFilePatterns` are `src/**/*.ts` and `src/app/**/*.html`; (4) `eslint.config.ts` in **both** packages is loaded by ESLint 10 through **`jiti`** (ESLint declares it as an *optional peer dependency* and rejects anything below 2.2). pnpm 12 resolves that peer and places jiti inside ESLint's own dependency directory (`node_modules/.pnpm/eslint@10.15.0_jiti@2.7.0…/node_modules/jiti`), so ESLint's config-loader finds it without any hoisting. `jiti` 2.7.0 is pinned explicitly in both `package.json` files (added 2026-11-27) and committed in both lockfiles, so `pnpm install --frozen-lockfile` in the Dockerfiles installs it as well. Without it lint aborts with `The 'jiti' library is required for loading TypeScript configuration files.` Both configs self-ignore their own file. Verified: each TS config produces lint output identical to the JS file it replaced, and both type-check — frontend (TS 6.0.3, needs `--ignoreConfig`) `pnpm exec tsc --noEmit --ignoreConfig --strict --skipLibCheck --target ES2022 --module ES2022 --moduleResolution bundler --esModuleInterop eslint.config.ts`; backend (TS 5.9.3) `pnpm exec tsc --noEmit --strict --noUnusedLocals --noUnusedParameters --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck eslint.config.ts`.
-- **Formatting:** Prettier 3.10.1 in **both** packages (`backend/.prettierrc` and `frontend/.prettierrc` are identical: `singleQuote: true`, `tabWidth: 2`, `semi: true`, `printWidth: 80`, `trailingComma: "all"`, `endOfLine: "lf"` — the first three match the style the repo already had; 80 columns wraps the long lines that were previously written on one line). `.prettierignore` excludes `node_modules/`, build output (`dist/`, `.angular/`), `pnpm-lock.yaml`, `nginx.conf`, `Dockerfile` and `.env.example`. Run `pnpm run format` after edits; `pnpm run format:check` is the gate. Gotchas: (1) `.prettierrc` must be plain JSON — Prettier 3.10 parses comments in it as config keys and prints "Ignored unknown option" warnings; (2) Prettier's method-chain breaking is **non-idempotent** in `backend/src/auth.ts` and `backend/src/server.ts` (a single `--write` pass leaves `res\n.status(...)\n.json({...})` chains that `--check` then flags) — run `pnpm run format` a second time, verified to stabilize both files.
-- **Tests:** backend `test/*.spec.ts` runs Jest with `tsconfig.test.json` (loosened `noUnused*`); frontend `src/app/**/*.spec.ts` runs via `ng test` with Vitest. Tests use fakes (fake Express response in `auth.spec.ts`, local RSA key pair in `jwt.spec.ts`, stubbed Keycloak service in `user-info.service.spec.ts`) — no live Keycloak in tests, deliberately.
+- **Linting:** ESLint 10 flat config in **both** packages. `frontend/eslint.config.ts` is a TypeScript flat config — it was migrated from the `eslint.config.js` that `ng add @angular-eslint/schematics` generated (2026-11-27; the JS file is deleted, ESLint 10 picks `eslint.config.ts` on its own), with angular-eslint 22.8.0 and `@angular-eslint/builder` wired into `angular.json` as the `lint` target, and uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, `angular.configs.tsRecommended` (component/directive selectors must be prefixed `app`), `angular.configs.templateRecommended` and `templateAccessibility` on component templates. `backend/rests/eslint.config.ts` (migrated from `eslint.config.mjs` on 2026-11-27, the same `defineConfig` pattern as the frontend; it moved into `rests/` on 2026-12-07, because ESLint 10 resolves `files` patterns relative to the config file and the lint script runs in `rests/`) uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, and ignores `dist/**`, `node_modules/**` and its own config file (§8.17). Both add `eslint-config-prettier` (turns off every rule that conflicts with Prettier) and `eslint-plugin-prettier` with `'prettier/prettier': 'error'`, so formatting is enforced by the linter and `pnpm run lint:fix` reformats the file. Verified: the rule reports formatting errors (`"hello"` → `'hello'`) and `--fix` corrects them; accessibility rules report template issues (`<img>` without `alt`). Gotchas: (1) ESLint 10 rejects **nested `extends`**, so `eslint-plugin-prettier`'s `configs.recommended` preset cannot go in `extends` — register `plugins: { prettier: prettierPlugin }` and set the rule explicitly; (2) in the backend the base `no-unused-vars` does not understand TypeScript parameter properties and flags `ApiError`'s `public readonly status` / `public readonly code`, so it is set to `off` and `@typescript-eslint/no-unused-vars` with `argsIgnorePattern: '^_'` is used (`_next` in `errorHandler` stays legal); (3) `frontend/src/index.html` is plain HTML, not an Angular template — the template parser fails on it, so the `lint` builder's `lintFilePatterns` are `src/**/*.ts` and `src/app/**/*.html`; (4) `eslint.config.ts` in **both** packages is loaded by ESLint 10 through **`jiti`** (ESLint declares it as an *optional peer dependency* and rejects anything below 2.2). pnpm 12 resolves that peer and places jiti inside ESLint's own dependency directory (`node_modules/.pnpm/eslint@10.15.0_jiti@2.7.0…/node_modules/jiti`), so ESLint's config-loader finds it without any hoisting. `jiti` 2.7.0 is pinned explicitly in both `package.json` files (added 2026-11-27) and committed in both lockfiles, so `pnpm install --frozen-lockfile` in the Dockerfiles installs it as well. Without it lint aborts with `The 'jiti' library is required for loading TypeScript configuration files.` Both configs self-ignore their own file. Verified: each TS config produces lint output identical to the JS file it replaced, and both type-check — frontend (TS 6.0.3, needs `--ignoreConfig`) `pnpm exec tsc --noEmit --ignoreConfig --strict --skipLibCheck --target ES2022 --module ES2022 --moduleResolution bundler --esModuleInterop eslint.config.ts`; backend (TS 5.9.3) `pnpm exec tsc --noEmit --strict --noUnusedLocals --noUnusedParameters --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck eslint.config.ts`.
+- **Formatting:** Prettier 3.10.1 in **both** packages (`backend/.prettierrc` and `frontend/.prettierrc` are identical: `singleQuote: true`, `tabWidth: 2`, `semi: true`, `printWidth: 80`, `trailingComma: "all"`, `endOfLine: "lf"` — the first three match the style the repo already had; 80 columns wraps the long lines that were previously written on one line). `.prettierignore` excludes `node_modules/`, build output (`dist/`, `.angular/`), `pnpm-lock.yaml`, `nginx.conf`, `Dockerfile` and `.env.example`. The vendored `backend/keycloak-api/openapi.json` is outside the backend format globs, so it is never reformatted (§8.17). Run `pnpm run format` after edits; `pnpm run format:check` is the gate. Gotchas: (1) `.prettierrc` must be plain JSON — Prettier 3.10 parses comments in it as config keys and prints "Ignored unknown option" warnings; (2) Prettier's method-chain breaking is **non-idempotent** in `backend/rests/src/auth.ts` and `backend/rests/src/server.ts` (a single `--write` pass leaves `res\n.status(...)\n.json({...})` chains that `--check` then flags) — run `pnpm run format` a second time, verified to stabilize both files.
+- **Tests:** backend `test/*.spec.ts` runs Jest with `tsconfig.test.json` (loosened `noUnused*`) — 25 tests in 4 suites; frontend `src/app/**/*.spec.ts` runs via `ng test` with Vitest. Tests use fakes (fake Express response in `auth.spec.ts`, local RSA key pair in `jwt.spec.ts`, stubbed `global.fetch` in `keycloak-api.spec.ts` that records every Admin REST URL the client builds, stubbed Keycloak service in `user-info.service.spec.ts`) — no live Keycloak in tests, deliberately.
 
 ---
 
 ## 11. Commands
 
-**Backend** (in `backend/`):
+**Backend** (workspace root `backend/`, package `backend/rests/`):
 ```bash
-pnpm install         # corepack runs the pinned pnpm 12.23.0; layout settings come from pnpm-workspace.yaml
-pnpm run build       # tsc -p tsconfig.json → dist/  (always run before pnpm start)
+pnpm install         # run in `backend/`; corepack runs the pinned pnpm 12.23.0, layout settings come from backend/pnpm-workspace.yaml
+pnpm run build       # in `rests/`: tsc -p tsconfig.json → dist/  (always run before pnpm start)
 pnpm run dev        # tsx watch src/server.ts (no dist needed)
-pnpm test           # jest (8 tests, ~1s, passes)
+pnpm test           # jest (25 tests in 4 suites, ~2s, passes)
 pnpm run lint       # eslint src test → green (0 problems)
 pnpm run lint:fix   # eslint src test --fix
-pnpm start          # node dist/server.js  ← requires a fresh build (§8.1)
+pnpm start          # prestart rebuilds dist, then node dist/server.js (§8.1)
 pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, jest.config.js, package.json, tsconfig.json, tsconfig.test.json
 pnpm run format:check # prettier --check, exits 0 when every file is already formatted
 ```
+`backend/keycloak-api/` keeps `pnpm run gen:api` (openapi-generator-cli → `keycloak-api/src/api`) as reference tooling; nothing in `rests/` imports it (§8.16).
 
 **Frontend** (in `frontend/`):
 ```bash
@@ -360,7 +377,7 @@ docker compose up -d           # db → keycloak → provision → backend → f
 docker compose logs -f keycloak provision
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin
 ```
-Keycloak starts in about 12s. Only `backend` and `frontend` are built locally; `db`, `keycloak` and `provision` come straight from registry images. **I ran `docker compose up -d db keycloak provision` during this handover**: Postgres came up healthy, Keycloak imported the realm successfully (with the 12 scope warnings of §5) and served the OIDC discovery document, but the container stayed **unhealthy** because of the healthcheck bug (§8.11) — so `provision` never ran. The `frontend` image build fails (§8.2). Take the stack down with `docker compose down` (the `keycloak-db` volume keeps the imported realm; `docker compose down -v` resets it).
+Keycloak starts in about 12s. Only `backend` and `frontend` are built locally; `db`, `keycloak` and `provision` come straight from registry images. **I ran the stack during this handover**: Postgres came up healthy, Keycloak imported the realm (with the 12 scope warnings of §5), served the OIDC discovery document and reports **healthy** (the healthcheck fix in §8.11), so `provision` runs and grants the service account `view-users` (§5). `docker compose up -d db keycloak provision backend` — with the backend built from `backend/Dockerfile` — serves `/api/health` on 3000. The `frontend` image build is unblocked by the fixed pins (§8.2) but has not been run. Take the stack down with `docker compose down` (the `keycloak-db` volume keeps the imported realm; `docker compose down -v` resets it).
 
 **Smoke test with curl (uses `myapp-cli`, password grant) — verified outputs:**
 ```bash
@@ -368,8 +385,9 @@ TOKEN=$(curl -s -X POST http://localhost:8080/realms/myapp/protocol/openid-conne
   -d grant_type=password -d client_id=myapp-cli -d client_secret=myapp-cli-secret \
   -d username=alice -d password='Alice123!' | jq -r .access_token)
 curl -s http://localhost:3000/api/health                          # {"status":"UP","keycloak":"http://localhost:8080","realm":"myapp"}
-curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/user-info   # 404 {"code":"not_found","message":"User \"undefined\" not found…"} ← §8.12
-curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/users/bob   # 502 before §5's fix; after granting realm-management/manage-users it returns 200 with a profile whose roles/attributes/createdAt/lastLogin are empty (§8.13)
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/user-info   # 200 {"sub":"alice","username":"alice","fullName":"Alice Anderson","email":"alice@xx.com","roles":["admin","user"],"groups":[],"locale":"en","audience":["myapp-backend"],…}
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/users/bob   # 200 {"username":"bob","roles":["user"],"attributes":{"department":["Operations"],"locale":["en"],"preferredLanguage":["en"]},"groups":[],"createdAt":null,"lastLogin":null}
+curl -s -H "Authorization: Bearer $TOKEN" http://localhost:3000/api/users/ghost # 404 {"code":"not_found","message":"User \"ghost\" not found in realm \"myapp\""}
 curl -s -o /dev/null -w '%{http_code}\n' http://localhost:3000/api/nope         # 404 not_found
 curl -s http://localhost:3000/api/user-info                       # 401 {"code":"unauthorized","message":"Missing Authorization: Bearer <JWT>"}
 # bob's token against /api/users/:id → 403 {"code":"forbidden","message":"Realm role \"admin\" is required"}
@@ -378,7 +396,7 @@ Decoding the token to confirm the claims (§5):
 ```bash
 node -e "const p=process.argv[1].split('.')[1];console.log(JSON.parse(Buffer.from(p,'base64url').toString('utf8')))" "$TOKEN"
 ```
-`aud` is `"myapp-backend"` and `realmRoles` is `["admin","user"]` — both required by the backend. `sub` is missing (§8.12).
+`aud` is `"myapp-backend"`, `realmRoles` is `["admin","user"]` and `sub` is `"alice"` — all three required by the backend. The live realm's demo users differ from `infra/myapp-realm.json` (alice's email is `alice@xx.com` and unverified); see the reset note in §8.12 and `readme.md`.
 
 ---
 
@@ -406,24 +424,21 @@ AGENTS.md takes precedence over `avante.md`. If an AI agent is configured to rea
 
 ## 13. What I expected to do and did not (open work)
 
-In rough priority order — 1 to 4 are the blockers that keep the demo from working at all:
+**Done during the 2026-11/12 handover:** #1 healthcheck (§8.11), #2 the provision grant (§5, now `view-users`), #3 token mappers/scopes (§8.12), #4 frontend pins (§8.2), #5 `prestart` (§8.1), #6 git (§1), #7 login UX (§8.3), #8 `toUserProfile` (§8.13), #16 `keycloak.init()` (§8.15), and the OpenAPI refactor of every Admin REST call (§6, §8.16).
 
-1. **Fix `infra/keycloak-healthcheck.sh`** (§8.11, one line: strip the `\r`). Without it Keycloak is permanently unhealthy and `provision` never runs.
-2. **Fix the `provision` grant** (§5) to `--cclientid realm-management --rolename manage-users` (or `view-users` for read-only). Verified: this is what makes the Admin API, and therefore `/api/users/:id` and `/api/user-info`, work.
-3. **Restore the built-in client scopes** (§5, §8.12) so tokens carry `sub`, `preferred_username` and `email`. Without it `GET /api/user-info` returns 404 and the SPA header is blank.
-4. **Fix the frontend dependency pins** (§8.2) — **done**: `package.json` pins `typescript ^6.0.0` and `vitest ^5.1.2` (installed 6.0.3 and 5.1.2), the lockfile is refreshed, `pnpm run build` and `pnpm test` are green, and `frontend/Dockerfile`'s `RUN pnpm run build` is unblocked (the image build itself has not been run).
-5. **Add a `prestart` script** (`"prestart": "pnpm run build"`) so `pnpm start` can never run a stale `dist/` (§8.1 — the rebuild itself is done).
-6. **Initialize git** — **done** during this handover (`git init -b main`, 48 files committed, tag `backend-working`). A changelog is still missing; `result.md` is the closest thing to one.
-7. **Fix the login UX** (§8.3) — remove the dead password field.
-8. **Fix `toUserProfile`** (§8.13) so `roles`, `attributes`, `createdAt` and `lastLogin` come from the dedicated Admin API endpoints (`realm-role-mappings`, `client-role-mappings`, `groups`, `attributes`) instead of fields the single-user representation doesn't have.
-9. **Add an admin page** using `GET /api/users/:id`, with a frontend type that matches `toUserProfile` (§8.4) after item 8 is fixed.
-10. **Decide on `groups`/`locale`** (§8.5) — request the optional scopes (which requires fix #3 first) or drop the fields.
-11. **Add a backend healthcheck** to docker-compose (§8.10). Note that `/api/health` reports UP even when the Admin API is unusable (§5) — make the probe check the Admin API, not just token issuance.
-12. **Add integration tests**: the current Jest suite covers JWT verification and role middleware only. Nothing tests `routes.ts`, `keycloak-admin.ts` (Admin API calls), the error handler, or CORS. A `supertest` suite against `createApp()` with a stubbed Keycloak is the natural next step.
-13. **Production hardening** (§9) — TLS, secrets out of the realm JSON, scoped admin privileges, remove `myapp-cli`.
-14. **Replace `atob` JWT decoding** (§8.9).
-15. **Real application data**: if MyApp is to become the e-commerce platform described in `avante.md`, this stack provides identity only. A Postgres schema, an ORM, and a second database service in docker-compose are entirely missing.
-16. **Initialize the Keycloak client** (§8.15, one line in `KeycloakAuthService.init()`) — without it `/login`'s "Sign in" throws a TypeError inside `keycloak-js` and the SPA never reaches Keycloak's login page.
+Remaining, in rough priority order:
+
+1. **Add an admin page** using `GET /api/users/:id`, with a frontend `UserProfile` type mirroring `toUserProfile` (§8.4) — the backend side is already fixed.
+2. **Assign alice and bob to the realm groups** (§8.6: add `"attributes": { "defaultGroup": ["users"] }` to the realm object in `infra/myapp-realm.json`) so `groups` is non-empty.
+3. **Decide on `groups`/`locale`** (§8.5) — group data is now real (the Admin API operation); if memberships should come from the token, request the optional scopes explicitly in `keycloak.login({ scope: 'microprofile-jwt organization' })`.
+4. **Add a backend healthcheck** to docker-compose (§8.10). Note that `/api/health` reports UP even when the Admin API is unusable (§5) — make the probe check the Admin API, not just token issuance.
+5. **Add integration tests**: the Jest suite now covers JWT verification, role middleware, profile shaping and the OpenAPI transport (`keycloak-api.spec.ts`), but nothing exercises `routes.ts` end-to-end, the error handler, or CORS. A `supertest` suite against `createApp()` with a stubbed Keycloak is the natural next step.
+6. **Correct the misleading comments** (§8.7) — `jwt.ts` and `login.component.spec.ts` treat `myapp-backend-audience` as a realm role.
+7. **Production hardening** (§9) — TLS, secrets out of the realm JSON, scoped admin privileges, remove `myapp-cli`.
+8. **Replace `atob` JWT decoding** (§8.9).
+9. **Client role mappings** (§8.13) — unreachable with `view-users`; needs `manage-users` plus a client-UUID lookup.
+10. **`createdAt`/`lastLogin`** (§8.13) — the single-user representation has no created timestamp and the Admin API has no endpoint for it; `lastAccess` lives on the sessions resource.
+11. **Real application data**: if MyApp is to become the e-commerce platform described in `avante.md`, this stack provides identity only. A Postgres schema, an ORM, and a second database service in docker-compose are entirely missing.
 
 ---
 
@@ -432,23 +447,25 @@ In rough priority order — 1 to 4 are the blockers that keep the demo from work
 Status legend: **green** = I ran it and it passed; **BLOCKED** = I ran it and it fails today. Most of these were executed during this handover against a live stack; `jq`, `curl` and `psql` are installed on this machine, so the smoke test runs from the host.
 
 ```bash
-cd backend && pnpm install && pnpm run build && pnpm test   # green (8 tests pass)
+cd backend && pnpm install && pnpm run build && pnpm test   # green (23 tests, 4 suites)
 cd backend && pnpm exec tsc -p tsconfig.json --noEmit       # green
-cd backend && pnpm run lint                                 # green (0 problems)
+cd backend && pnpm run gen:api                              # green, byte-identical to the committed .d.ts (§8.16)
+cd backend && pnpm run lint                                 # green (0 problems; generated .d.ts ignored, §8.17)
 cd backend && pnpm run format && pnpm run format:check      # green only after running format twice (§10 gotcha 2)
-cd backend && pnpm run build && pnpm exec tsc -p tsconfig.json --outDir /tmp/opencode-check && diff dist/keycloak-admin.js /tmp/opencode-check/keycloak-admin.js   # §8.1 staleness check, must be identical
+cd backend && pnpm run build && pnpm exec tsc -p tsconfig.json --outDir /tmp/opencode-check && diff -r dist /tmp/opencode-check   # §8.1 staleness check, must be identical
 cd frontend && pnpm install                                 # green (pins fixed, §8.2)
 cd frontend && pnpm run build                               # green
 cd frontend && pnpm test                                    # green (7 tests: 6 login + 1 user-info)
 cd frontend && pnpm run lint                                # green ("All files pass linting")
 cd frontend && pnpm run format:check                        # green (exit 0, all files formatted)
-cd backend && docker build -t myapp-backend-pnpm .          # green (corepack + pnpm 12.23.0; container serves /api/health against a live Keycloak)
+cd backend && docker build -t myapp-backend .               # green (corepack + pnpm 12.23.0; container serves /api/health against a live Keycloak)
 docker compose config                                   # green
-docker compose up -d db keycloak                        # keycloak starts and imports the realm; container reports unhealthy (§8.11)
-docker compose exec keycloak bash /opt/keycloak/healthcheck.sh   # exit 1 today (§8.11)
+docker compose up -d db keycloak                            # keycloak imports the realm and reports healthy (§8.11 fixed)
+docker compose exec keycloak bash /opt/keycloak/healthcheck.sh   # exit 0 (the fixed probe, §8.11)
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin   # green
-docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get-roles -r myapp --uusername service-account-myapp-backend --cclientid realm-management   # green, shows `manage-users` after §5's grant; empty on a fresh import
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get-roles -r myapp --uusername service-account-myapp-backend --cclientid realm-management   # green, shows `view-users` after the provision grant (§5); empty on a fresh import
+docker compose exec keycloak /opt/keycloak/bin/kcadm.sh get client-scopes -r myapp   # 11 scopes (§5)
 node -e "...decode the JWT payload…"                    # claims of a live token (§11)
-curl /api/health, /api/user-info as alice, /api/users/bob as alice, /api/nope, /api/user-info without a token   # verified outputs in §11
+curl /api/health, /api/user-info as alice, /api/users/bob as alice, /api/users/ghost, /api/nope, /api/user-info without a token   # verified outputs in §11
 ```
-After editing `infra/myapp-realm.json`: restart Keycloak (`docker compose restart keycloak`) so `--import-realm` re-applies, then re-run the curl smoke test, then re-check the `realmRoles` and `aud` claims. If you change docker-compose, run `docker compose config` before `up`.
+After editing `infra/myapp-realm.json`: restart Keycloak (`docker compose restart keycloak`) so `--import-realm` re-applies, then re-run the curl smoke test, then re-check the `realmRoles`, `aud` and `sub` claims. To reset the realm to the JSON exactly, use `docker compose down -v` (§8.12). If you change docker-compose, run `docker compose config` before `up`. After regenerating the OpenAPI types (`pnpm run gen:api`), re-run `pnpm test`, `pnpm run lint` and `pnpm run format:check`.

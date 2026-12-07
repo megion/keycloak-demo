@@ -6,4 +6,9 @@ publicHoistPattern:
   - "*types*"
 
 allowBuilds:
+  '@openapitools/openapi-generator-cli': true
   esbuild: true
+
+packages:
+  - ./keycloak-api
+  - ./rests

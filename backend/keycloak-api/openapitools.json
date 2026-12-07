@@ -1,0 +1,17 @@
+{
+  "$schema": "../node_modules/@openapitools/openapi-generator-cli/config.schema.json",
+  "spaces": 2,
+  "generator-cli": {
+    "version": "7.28.0",
+    "storageDir": "./generators",
+    "generators": {
+      "ts-node": {
+        "generatorName": "typescript-fetch",
+        "openapiNormalizer": "REF_AS_PARENT_IN_ALLOF=true",
+        "config": "./config.yaml",
+        "inputSpec": "./openapi.json",
+        "output": "src/api"
+      }
+    }
+  }
+}

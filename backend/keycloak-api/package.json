@@ -1,0 +1,13 @@
+{
+  "name": "@myapp/keycloak-api",
+  "version": "1.0.0",
+  "description": "MyApp API protected by Keycloak",
+  "license": "MIT",
+  "main": "src/api/index.ts",
+  "scripts": {
+    "clean:api": "rimraf src/api",
+    "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node"
+  },
+  "dependencies": {},
+  "devDependencies": {}
+}
