@@ -30,8 +30,9 @@ apiRouter.get(
   async (req, res) => {
     const claims = req.authClaims!;
     const profile = await fetchUserProfile(claims.sub as string);
-    const groups = (await listGroups()).filter((group) =>
-      (claims.groups as string[] | undefined)?.includes(group.id),
+    const groups = (await listGroups()).filter(
+      (group) =>
+        group.id && (claims.groups as string[] | undefined)?.includes(group.id),
     );
     res.json(buildUserInfo(claims, profile, groups));
   },

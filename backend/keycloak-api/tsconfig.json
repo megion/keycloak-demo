@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "commonjs",
+    "moduleResolution": "node",
+    "lib": ["ES2022", "DOM"],
+    "outDir": "dist",
+    "strict": true,
+    "declaration": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "skipLibCheck": true,
+    /* The OpenAPI generator emits model converters (FromJSON/ToJSON) for every model an
+       operation references, and the request interfaces use only one direction of them, so
+       unused imports are inherent to the template (the generator's own tsconfig sets the same
+       flags with the comment "TODO: reenable (unused imports!)"). */
+    "noUnusedLocals": false,
+    "noUnusedParameters": false
+  },
+  "include": ["apis", "models", "runtime.ts", "index.ts"],
+  "exclude": ["dist", "node_modules", ".openapi-generator"]
+}

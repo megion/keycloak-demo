@@ -1,0 +1,14 @@
+{
+  "name": "myapp-keycloak-api",
+  "version": "26.0.8",
+  "description": "Generated TypeScript client for the Keycloak Admin REST API (OpenAPI 3, native fetch)",
+  "license": "Unlicense",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.2"
+  }
+}
