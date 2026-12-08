@@ -1,10 +1,13 @@
 # pnpm settings for the backend project (pnpm 12 reads config here, not .npmrc).
+
 # publicHoistPattern hoists the @types packages into the root node_modules so that
 # the "declare module 'express-serve-static-core'" augmentation in src/auth.ts
 # resolves the same way it did under npm's flat node_modules layout.
 publicHoistPattern:
   - "*types*"
 
+# @openapitools/openapi-generator-cli runs a postinstall script that downloads the
+# Java generator jar, so the OpenAPI code generation works offline afterwards.
 allowBuilds:
   '@openapitools/openapi-generator-cli': true
   '@parcel/watcher': true

@@ -1,0 +1,21 @@
+{
+  "$schema": "./node_modules/@openapitools/openapi-generator-cli/config.schema.json",
+  "spaces": 2,
+  "generator-cli": {
+    "version": "7.28.0",
+    "generators": {
+      "keycloak-admin-api": {
+        "inputSpec": "openapi/keycloak-admin-api.json",
+        "generatorName": "typescript-fetch",
+        "output": "keycloak-api",
+        "skipValidateSpec": true,
+        "openapiGeneratorIgnoreList": [
+          "docs/**",
+          "apis/RealmsAdminApi.ts",
+          "apis/index.ts",
+          "index.ts"
+        ]
+      }
+    }
+  }
+}
