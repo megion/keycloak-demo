@@ -56,7 +56,11 @@ services:
       - ./infra/provision-keycloak.sh:/opt/keycloak/provision.sh:ro
 
   backend:
-    build: ./backend
+    # The package lives in backend/rests/, so its Dockerfile is not at the
+    # context root; docker-compose has to name it explicitly.
+    build:
+      context: ./backend
+      dockerfile: rests/Dockerfile
     depends_on:
       provision:
         condition: service_completed_successfully

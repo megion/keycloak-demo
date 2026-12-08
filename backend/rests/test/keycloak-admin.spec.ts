@@ -1,3 +1,4 @@
+import { describe, expect, it } from 'vitest';
 import { buildUserInfo } from '../src/keycloak-admin';
 
 describe('buildUserInfo', () => {

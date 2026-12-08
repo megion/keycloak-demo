@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { SignJWT, createLocalJWKSet, type JWK } from 'jose';
+import { describe, expect, it } from 'vitest';
 import { verifyClaims, extractRealmRoles, hasRealmRole } from '../src/jwt';
 
 /** Generates an RSA key pair and a local JWKS containing the public key. */

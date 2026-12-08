@@ -1,6 +1,6 @@
 # AGENTS.md — handover document for `keyclock-demo` ("MyApp")
 
-Author: outgoing senior engineer. Last verified: 2026-11-26, re-verified 2026-12-03 after the backend was refactored so that **every Keycloak Admin REST call is driven by the vendored OpenAPI spec** (§6, §8.16).
+Author: outgoing senior engineer. Last verified: 2026-11-26, re-verified 2026-12-03 after the backend was refactored so that **every Keycloak Admin REST call is driven by the vendored OpenAPI spec** (§6, §8.16), and re-verified 2026-12-08 after the backend suite moved from Jest to Vitest and the workspace toolchain moved to the backend root (§8.18, §8.19).
 Everything below was checked by running the build, the tests, the config validators and a live Keycloak 26.0.8 — not copied from comments. §8 states which claims were executed and which are code-reading findings.
 
 Read this file before touching anything. It replaces `avante.md` (see §12).
@@ -21,8 +21,8 @@ Current state of the code (verified):
 
 | Area | Status |
 |---|---|
-| Package manager | **pnpm 12.23.0** (migrated from npm on 2026-11-26, pinned via `packageManager` in both `package.json` files, run through corepack). Backend install/build/tests green; frontend install green; the backend Docker image builds and serves `/api/health` |
-| Backend TypeScript | compiles clean (`pnpm run build` → no errors), 25 Jest tests pass in 4 suites (`auth`, `jwt`, `keycloak-admin`, `keycloak-api`) |
+| Package manager | **pnpm 12.26.0** for the backend workspace (pinned in `backend/package.json` via `packageManager` + `engines`, relocated there on 2026-12-07) and **pnpm 12.23.0** for the frontend, both run through corepack. Backend install/build/tests green; frontend install green; the backend Docker image builds (`rests/Dockerfile`) and serves `/api/health` |
+| Backend TypeScript | compiles clean (`pnpm run build` → no errors), 25 Vitest tests pass in 4 suites (`auth`, `jwt`, `keycloak-admin`, `keycloak-api`) |
 | Backend `dist/` | matches `src` (verified byte-for-byte against a fresh `tsc`); `"prestart": "pnpm run build"` makes `pnpm start` rebuild first (§8.1) |
 | Keycloak Admin REST calls | **every** Admin API request (user, realm roles, groups, attributes) goes through `rests/src/keycloak-api.ts`, a hand-written Admin REST client with local response interfaces; the OpenAPI-generated types (`rests/src/keycloak-admin-api.d.ts`) were removed on 2026-12-07 (§6, §8.16) |
 | Frontend | builds green (`pnpm run build`, `pnpm test` → 7 Vitest tests) — the dependency pins were fixed on 2026-11-27 (§8.2) |
@@ -50,9 +50,9 @@ keyclock-demo/
 │   ├── keycloak-api/  workspace package: openapi.json (vendored Keycloak Admin OpenAPI spec, reference only, §8.16) + openapitools.json + config.yaml + generators/ + README.md + package.json + tsconfig.json
 │   ├── rests/  the backend package
 │   │   ├── src/        server.ts config.ts routes.ts auth.ts jwt.ts keycloak-api.ts keycloak-admin.ts errors.ts
-│   │   ├── test/       auth.spec.ts jwt.spec.ts keycloak-admin.spec.ts keycloak-api.spec.ts  (Jest)
+│   │   ├── test/       auth.spec.ts jwt.spec.ts keycloak-admin.spec.ts keycloak-api.spec.ts  (Vitest)
 │   │   ├── dist/       compiled output (gitignored; `prestart` rebuilds it — see §8.1)
-│   │   ├── package.json  jest.config.js  eslint.config.ts  tsconfig.json  tsconfig.test.json  Dockerfile  .env.example  .env (gitignored)
+│   │   ├── package.json  vitest.config.mts  eslint.config.ts  tsconfig.json  tsconfig.test.json  Dockerfile  .env.example  .env (gitignored)
 │   │   └── node_modules/  (pnpm, isolated layout with @types hoisted; gitignored)
 │   └── node_modules/  (workspace root; gitignored)
 └── frontend/
@@ -70,7 +70,7 @@ Naming conventions that must be preserved:
 - `*.spec.ts` is the test file suffix in both halves of the project.
 - All realm/client identifiers are prefixed `myapp-` (`myapp-frontend`, `myapp-backend`, `myapp-cli`).
 - All Angular components are standalone (no NgModule, no `AppModule`).
-- Package manager is **pnpm 12.23.0**, pinned in the `packageManager` field of each `package.json` (corepack runs it). pnpm 12 reads its layout/build settings from each project's `pnpm-workspace.yaml`, not from `.npmrc`, so keep those files in sync with the toolchain.
+- Package manager is **pnpm**: the backend workspace root pins 12.26.0 (`packageManager`, `engines` + `engineStrict` in `backend/package.json`), the frontend pins 12.23.0 (corepack runs each). pnpm 12 reads its layout/build settings from each project's `pnpm-workspace.yaml`, not from `.npmrc`, so keep those files in sync with the toolchain. All toolchain devDependencies (typescript, eslint, prettier, vitest, tsx, rimraf, jiti) live in `backend/package.json` — the workspace root has empty `scripts`, so lifecycle commands run inside `rests/` (or recursively from `backend/` with `pnpm -r`).
 - Every Keycloak **Admin REST** call is one exported function in `backend/rests/src/keycloak-api.ts` that names the Keycloak endpoint it calls and returns a locally declared response interface (`KeycloakUser`/`KeycloakGroup`/`KeycloakRole`); keep the URL, the path/query parameters and the response type in the source, never generated from an OpenAPI document (§10, §8.16).
 
 ---
@@ -206,7 +206,7 @@ Response shape `UserInfo` is duplicated in two places and must stay in sync:
 ---
 
 ## 8. Known blockers, bugs and gotchas
-Items 8.1, 8.2, 8.11, 8.12, 8.13, 8.14, 8.15, 8.16 and 8.17 were reproduced by running the build, the toolchain (npm and pnpm), `ng test`, `pnpm test` and a live Keycloak 26.0.8; 8.15 was reproduced in a browser against `ng serve`. Items 8.3–8.10 are findings from reading the code and the realm/config files; 8.6 is documented Keycloak behavior that this realm's JSON does not implement.
+Items 8.1, 8.2, 8.11, 8.12, 8.13, 8.14, 8.15, 8.16, 8.17, 8.18 and 8.19 were reproduced by running the build, the toolchain (npm and pnpm), `ng test`, `pnpm test` and a live Keycloak 26.0.8; 8.15 was reproduced in a browser against `ng serve`; 8.18 and 8.19 were reproduced on 2026-12-08 (`pnpm install`, `vitest run`, `pnpm run typecheck`, `pnpm run lint`, `pnpm run format:check`, `pnpm run build`, `docker compose config`, `docker compose build backend`, `docker build -f rests/Dockerfile`). Items 8.3–8.10 are findings from reading the code and the realm/config files; 8.6 is documented Keycloak behavior that this realm's JSON does not implement.
 
 ### 8.1 `backend/dist/` drifts from `src` — it was broken against Keycloak 26
 `dist/keycloak-admin.js` was built at 10:28 while `src/keycloak-admin.ts` was last edited at 14:14. The compiled file still called the removed Keycloak shorthand `/realms/myapp/token`; the source uses `/realms/myapp/protocol/openid-connect/token`.
@@ -247,7 +247,7 @@ The comment in `jwt.ts` used to say Keycloak writes `aud: ["myapp-backend"]` "wh
 - `backend/rests/src/config.ts:29-31` — the `if (!config.backendClientSecret)` guard never fires because the default value is non-empty. It only fires if someone sets `KC_BACKEND_CLIENT_SECRET=` to an empty string.
 - `backend/rests/src/jwt.ts:94-103` — `extractRealmRoles`/`hasRealmRole` are used **only** by `test/jwt.spec.ts`; `auth.ts:46` reads `claims.realmRoles` inline. If you extend role checks, use the helpers and make `auth.ts` consistent.
 - Realm JSON client roles (`myapp-backend` → `admin`, lines 20-26) and group `backend-service-accounts` (lines 104-109) are declared but unused by any code path.
-- `backend/Dockerfile` runs `pnpm install --frozen-lockfile` (dev deps included) in the build stage, then `pnpm install --frozen-lockfile --prod` in the runtime stage — intentional, two installs; each stage starts with `corepack enable` so the `packageManager` pin picks pnpm 12.23.0. Verified: the image builds and the container serves `/api/health`.
+- `backend/rests/Dockerfile` (the build context is `backend/`, so docker-compose names the Dockerfile explicitly, §8.19) runs `pnpm install --frozen-lockfile` (dev deps included) in the build stage, then `pnpm install --frozen-lockfile --prod` in the runtime stage — intentional, two installs; each stage starts with `corepack enable` so the `packageManager` pin picks pnpm 12.26.0. Verified: the image builds (`docker compose build backend` re-run 2026-12-08) and the container serves `/api/health`.
 
 ### 8.9 Unicode bug in the JWT decoder
 `keycloak-auth.service.ts:85-88` (`decodeJwt`) decodes the payload with `atob`, which fails for non-Latin1 bytes (Cyrillic, accented names). Real users in a government deployment will hit this.
@@ -289,7 +289,7 @@ status=${status%$'\r'}          # strip the carriage return from the HTTP status
 
 ### 8.14 pnpm's isolated layout hides `express-serve-static-core` from the type augmentation (verified, fixed in place)
 `auth.ts:5` declares `declare module 'express-serve-static-core'` to attach `authClaims` to Express's `Request`. npm's flat `node_modules` made that module resolvable from the project root, so it worked. pnpm's default `isolated` linker keeps `@types/express-serve-static-core` inside `node_modules/.pnpm`, so `tsc` silently drops the augmentation and every `req.authClaims` access fails with **TS2339** — `pnpm run build` fails and `auth.spec.ts` fails with 5 of 8 tests.
-**Fix in place:** `backend/pnpm-workspace.yaml` sets `publicHoistPattern: ["*types*"]`, hoisting all `@types/*` packages into the root `node_modules`. Verified: `pnpm run build` compiles clean and all 8 Jest tests pass, with the source code unchanged.
+**Fix in place:** `backend/pnpm-workspace.yaml` sets `publicHoistPattern: ["*types*"]`, hoisting all `@types/*` packages into the root `node_modules`. Verified: `pnpm run build` compiles clean and all 8 Jest tests pass, with the source code unchanged. **After the 2026-12-08 Vitest migration (§8.18)** the hoist pattern is still what makes `express-serve-static-core` resolvable for `pnpm run build` and `pnpm run typecheck`; the suites import `describe/it/expect/vi` from `vitest` directly, so no hoisted runner types (`@types/jest`) are required any more — that dependency was the reason the relocated Jest suite broke.
 Do not "fix" this by rewriting the augmentation to target `'express'` — the Router handler types come from `express-serve-static-core`, so that only patches `auth.ts` and leaves `routes.ts` broken.
 
 ### 8.15 `KeycloakAuthService.init()` never initializes the Keycloak client (verified in the browser, kills the login path)
@@ -309,6 +309,22 @@ Do not "fix" this by rewriting the augmentation to target `'express'` — the Ro
 
 ### 8.17 Lint/format rules after the OpenAPI removal (verified 2026-12-07)
 `src/keycloak-admin-api.d.ts` — machine output whose index signatures (`{ [key: string]: … }`) tripped `@typescript-eslint/consistent-indexed-object-style` — is deleted, so `backend/rests/eslint.config.ts` has no generated-file exception: it ignores `dist/**`, `node_modules/**` and its own file. The config lives in `rests/` because ESLint 10 resolves `files` patterns relative to the config file, and the lint/format scripts run from `rests/`. `pnpm run lint` reports 0 problems and `pnpm run format:check` exits 0. The vendored `openapi.json` is outside the format globs, so Prettier never reformats it.
+
+### 8.18 Jest → Vitest (fixed 2026-12-08, verified)
+The backend suite ran on Jest + ts-jest. When the toolchain moved to the workspace root (2026-12-07) two things broke: ts-jest no longer saw the hoisted `@types/jest`, so every suite failed to compile (`TS2593: Cannot find name 'it'`), and TypeScript 6.0.3 rejected the tsconfig's `moduleResolution: "node"` (`TS5107`), so `pnpm run build` stopped working.
+**Migration (2026-12-08):**
+- `vitest ^5.1.2` (installed 5.1.2, the same pin the frontend uses) replaces `jest`, `ts-jest` and `@types/jest` in `backend/package.json`;
+- `backend/rests/vitest.config.mts` — node environment, `include: ['test/**/*.spec.ts']`, `globals: false`. The `.mts` extension is deliberate: `rests/` is CommonJS, and a `.ts` config makes Vite's native config loader warn ("(!) Your Vite config uses features that are unsupported by `configLoader: 'native'` — ESM syntax in a file loaded as CommonJS");
+- every suite imports `describe/it/expect/vi` from `vitest` explicitly and mocks with `vi.fn()` (the `NextFunction` stand-in in `auth.spec.ts`, the fetch recorder in `keycloak-api.spec.ts`); Vitest's mock matchers (`toHaveBeenCalled`, `toHaveBeenCalledTimes`), `it.each` (including the `%j` title specifiers) and `rejects.toMatchObject` behave the same as Jest's, so the assertions are unchanged;
+- `tsconfig.json` carries `"ignoreDeprecations": "6.0"` so the CommonJS layout compiles under TS 6.0.3 (§14);
+- `tsconfig.test.json` is no longer a transform config — its remaining job is the strict type-check of `src` + `test`, run by the new `pnpm run typecheck` script;
+- `jest.config.js` is deleted, the `test` script is `vitest run`, and the format globs list `vitest.config.mts` in its place (§11).
+Verified: 25 tests in 4 suites pass in ~0.2 s (Vitest bundles the suites with esbuild, no ts-jest), `pnpm run lint`, `pnpm run format:check`, `pnpm run typecheck` and `pnpm run build` are green, and `dist/` is byte-identical to a fresh `tsc` (§8.1).
+**Side effect on §11:** the workspace root's `scripts` is empty, so `pnpm test` from `backend/` fails with `ERR_PNPM_NO_SCRIPT` — run the suite inside `rests/`, or from `backend/` with `pnpm -r test`.
+
+### 8.19 docker-compose's Dockerfile pointer (fixed 2026-12-08, verified)
+`backend/Dockerfile` moved into `backend/rests/` during the 2026-12-07 restructuring, but `docker-compose.yml`'s `build: ./backend` implies a Dockerfile at the context root. `docker compose config` does not notice (it validates YAML only), and `docker compose build backend` fails with `unable to prepare context: unable to evaluate symlinks in Dockerfile path`.
+**Fix:** the `backend` service declares `build: { context: ./backend, dockerfile: rests/Dockerfile }`. Verified: `docker compose config` exits 0, `docker compose build backend` builds the image, and `docker build -f rests/Dockerfile -t myapp-backend .` from `backend/` produces the same image (both install stages run under corepack + pnpm 12.26.0).
 
 ---
 
@@ -335,9 +351,9 @@ Everything here is demo-grade and deliberately readable:
 - **Keycloak Admin REST calls are hand-written:** each Admin endpoint is one exported function in `backend/rests/src/keycloak-api.ts` (`getUser`, `getRealmRoleMappings`, `getUserGroups`, `getUserAttributes`, `getGroups`, `fetchClientRoleMappings`) built on `adminGet`; the path, the query parameters and the response interface (`KeycloakUser`/`KeycloakGroup`/`KeycloakRole`) are declared in the source. The OpenAPI registry and generated types were removed on 2026-12-07 (§8.16), so to add an Admin call, add a function that names the Keycloak endpoint and declares the response type. OIDC endpoints (token, discovery, JWKS) are not Admin REST resources and stay plain `fetch`.
 - **Angular:** standalone components, templates in sibling `.html` files (`templateUrl`), signals (`signal`, `computed`), `inject()` instead of constructor DI, functional guards (`canMatch`), lazy `loadComponent` for the user-info page, zoneless change detection, signal forms (`@angular/forms/signals`). Templates use the new `@if/@else/@for` syntax. No `NgModule`, no lifecycle hooks, no reactive forms (`ReactiveFormsModule`/`FormBuilder` are not used).
 - **CSS:** plain global stylesheet in `src/styles.css`, semantic class names (`.login-card`, `.profile-card`, `.badge role/group/verified/unverified`). Accessibility: `role="alert"` on error blocks, labelled inputs.
-- **Linting:** ESLint 10 flat config in **both** packages. `frontend/eslint.config.ts` is a TypeScript flat config — it was migrated from the `eslint.config.js` that `ng add @angular-eslint/schematics` generated (2026-11-27; the JS file is deleted, ESLint 10 picks `eslint.config.ts` on its own), with angular-eslint 22.8.0 and `@angular-eslint/builder` wired into `angular.json` as the `lint` target, and uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, `angular.configs.tsRecommended` (component/directive selectors must be prefixed `app`), `angular.configs.templateRecommended` and `templateAccessibility` on component templates. `backend/rests/eslint.config.ts` (migrated from `eslint.config.mjs` on 2026-11-27, the same `defineConfig` pattern as the frontend; it moved into `rests/` on 2026-12-07, because ESLint 10 resolves `files` patterns relative to the config file and the lint script runs in `rests/`) uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, and ignores `dist/**`, `node_modules/**` and its own config file (§8.17). Both add `eslint-config-prettier` (turns off every rule that conflicts with Prettier) and `eslint-plugin-prettier` with `'prettier/prettier': 'error'`, so formatting is enforced by the linter and `pnpm run lint:fix` reformats the file. Verified: the rule reports formatting errors (`"hello"` → `'hello'`) and `--fix` corrects them; accessibility rules report template issues (`<img>` without `alt`). Gotchas: (1) ESLint 10 rejects **nested `extends`**, so `eslint-plugin-prettier`'s `configs.recommended` preset cannot go in `extends` — register `plugins: { prettier: prettierPlugin }` and set the rule explicitly; (2) in the backend the base `no-unused-vars` does not understand TypeScript parameter properties and flags `ApiError`'s `public readonly status` / `public readonly code`, so it is set to `off` and `@typescript-eslint/no-unused-vars` with `argsIgnorePattern: '^_'` is used (`_next` in `errorHandler` stays legal); (3) `frontend/src/index.html` is plain HTML, not an Angular template — the template parser fails on it, so the `lint` builder's `lintFilePatterns` are `src/**/*.ts` and `src/app/**/*.html`; (4) `eslint.config.ts` in **both** packages is loaded by ESLint 10 through **`jiti`** (ESLint declares it as an *optional peer dependency* and rejects anything below 2.2). pnpm 12 resolves that peer and places jiti inside ESLint's own dependency directory (`node_modules/.pnpm/eslint@10.15.0_jiti@2.7.0…/node_modules/jiti`), so ESLint's config-loader finds it without any hoisting. `jiti` 2.7.0 is pinned explicitly in both `package.json` files (added 2026-11-27) and committed in both lockfiles, so `pnpm install --frozen-lockfile` in the Dockerfiles installs it as well. Without it lint aborts with `The 'jiti' library is required for loading TypeScript configuration files.` Both configs self-ignore their own file. Verified: each TS config produces lint output identical to the JS file it replaced, and both type-check — frontend (TS 6.0.3, needs `--ignoreConfig`) `pnpm exec tsc --noEmit --ignoreConfig --strict --skipLibCheck --target ES2022 --module ES2022 --moduleResolution bundler --esModuleInterop eslint.config.ts`; backend (TS 5.9.3) `pnpm exec tsc --noEmit --strict --noUnusedLocals --noUnusedParameters --target ES2022 --module commonjs --moduleResolution node --esModuleInterop --skipLibCheck eslint.config.ts`.
+- **Linting:** ESLint 10 flat config in **both** packages. `frontend/eslint.config.ts` is a TypeScript flat config — it was migrated from the `eslint.config.js` that `ng add @angular-eslint/schematics` generated (2026-11-27; the JS file is deleted, ESLint 10 picks `eslint.config.ts` on its own), with angular-eslint 22.8.0 and `@angular-eslint/builder` wired into `angular.json` as the `lint` target, and uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, `angular.configs.tsRecommended` (component/directive selectors must be prefixed `app`), `angular.configs.templateRecommended` and `templateAccessibility` on component templates. `backend/rests/eslint.config.ts` (migrated from `eslint.config.mjs` on 2026-11-27, the same `defineConfig` pattern as the frontend; it moved into `rests/` on 2026-12-07, because ESLint 10 resolves `files` patterns relative to the config file and the lint script runs in `rests/`) uses `@eslint/js` recommended, `typescript-eslint` recommended + stylistic, and ignores `dist/**`, `node_modules/**` and its own config file (§8.17). Both add `eslint-config-prettier` (turns off every rule that conflicts with Prettier) and `eslint-plugin-prettier` with `'prettier/prettier': 'error'`, so formatting is enforced by the linter and `pnpm run lint:fix` reformats the file. Verified: the rule reports formatting errors (`"hello"` → `'hello'`) and `--fix` corrects them; accessibility rules report template issues (`<img>` without `alt`). Gotchas: (1) ESLint 10 rejects **nested `extends`**, so `eslint-plugin-prettier`'s `configs.recommended` preset cannot go in `extends` — register `plugins: { prettier: prettierPlugin }` and set the rule explicitly; (2) in the backend the base `no-unused-vars` does not understand TypeScript parameter properties and flags `ApiError`'s `public readonly status` / `public readonly code`, so it is set to `off` and `@typescript-eslint/no-unused-vars` with `argsIgnorePattern: '^_'` is used (`_next` in `errorHandler` stays legal); (3) `frontend/src/index.html` is plain HTML, not an Angular template — the template parser fails on it, so the `lint` builder's `lintFilePatterns` are `src/**/*.ts` and `src/app/**/*.html`; (4) `eslint.config.ts` in **both** packages is loaded by ESLint 10 through **`jiti`** (ESLint declares it as an *optional peer dependency* and rejects anything below 2.2). pnpm 12 resolves that peer and places jiti inside ESLint's own dependency directory (`node_modules/.pnpm/eslint@10.15.0_jiti@2.7.0…/node_modules/jiti`), so ESLint's config-loader finds it without any hoisting. `jiti` 2.7.0 is pinned explicitly in both `package.json` files (added 2026-11-27) and committed in both lockfiles, so `pnpm install --frozen-lockfile` in the Dockerfiles installs it as well. Without it lint aborts with `The 'jiti' library is required for loading TypeScript configuration files.` Both configs self-ignore their own file. Verified: each TS config produces lint output identical to the JS file it replaced, and both type-check — frontend (TS 6.0.3, needs `--ignoreConfig`) `pnpm exec tsc --noEmit --ignoreConfig --strict --skipLibCheck --target ES2022 --module ES2022 --moduleResolution bundler --esModuleInterop eslint.config.ts`; backend (TS 6.0.3, needs `--ignoreConfig` **and** `--ignoreDeprecations 6.0` because `moduleResolution: "node"` is deprecated in TS 6) `pnpm exec tsc --noEmit --ignoreConfig --strict --noUnusedLocals --noUnusedParameters --target ES2022 --module commonjs --moduleResolution node --ignoreDeprecations 6.0 --esModuleInterop --skipLibCheck eslint.config.ts`.
 - **Formatting:** Prettier 3.10.1 in **both** packages (`backend/.prettierrc` and `frontend/.prettierrc` are identical: `singleQuote: true`, `tabWidth: 2`, `semi: true`, `printWidth: 80`, `trailingComma: "all"`, `endOfLine: "lf"` — the first three match the style the repo already had; 80 columns wraps the long lines that were previously written on one line). `.prettierignore` excludes `node_modules/`, build output (`dist/`, `.angular/`), `pnpm-lock.yaml`, `nginx.conf`, `Dockerfile` and `.env.example`. The vendored `backend/keycloak-api/openapi.json` is outside the backend format globs, so it is never reformatted (§8.17). Run `pnpm run format` after edits; `pnpm run format:check` is the gate. Gotchas: (1) `.prettierrc` must be plain JSON — Prettier 3.10 parses comments in it as config keys and prints "Ignored unknown option" warnings; (2) Prettier's method-chain breaking is **non-idempotent** in `backend/rests/src/auth.ts` and `backend/rests/src/server.ts` (a single `--write` pass leaves `res\n.status(...)\n.json({...})` chains that `--check` then flags) — run `pnpm run format` a second time, verified to stabilize both files.
-- **Tests:** backend `test/*.spec.ts` runs Jest with `tsconfig.test.json` (loosened `noUnused*`) — 25 tests in 4 suites; frontend `src/app/**/*.spec.ts` runs via `ng test` with Vitest. Tests use fakes (fake Express response in `auth.spec.ts`, local RSA key pair in `jwt.spec.ts`, stubbed `global.fetch` in `keycloak-api.spec.ts` that records every Admin REST URL the client builds, stubbed Keycloak service in `user-info.service.spec.ts`) — no live Keycloak in tests, deliberately.
+- **Tests:** backend `test/*.spec.ts` runs **Vitest 5.1.2** (`rests/vitest.config.mts`: node environment, `include: ['test/**/*.spec.ts']`, `globals: false` — every suite imports `describe/it/expect/vi` from `vitest` and mocks with `vi.fn()`; §8.18) — 25 tests in 4 suites. Vitest bundles the suites with esbuild, so `tsconfig.test.json` (loosened `noUnused*`) is no longer a transform config: strict type-checking of `src` + `test` is `pnpm run typecheck`. frontend `src/app/**/*.spec.ts` runs via `ng test` with Vitest. Tests use fakes (fake Express response in `auth.spec.ts`, local RSA key pair in `jwt.spec.ts`, stubbed `global.fetch` in `keycloak-api.spec.ts` that records every Admin REST URL the client builds, stubbed Keycloak service in `user-info.service.spec.ts`) — no live Keycloak in tests, deliberately.
 
 ---
 
@@ -345,14 +361,15 @@ Everything here is demo-grade and deliberately readable:
 
 **Backend** (workspace root `backend/`, package `backend/rests/`):
 ```bash
-pnpm install         # run in `backend/`; corepack runs the pinned pnpm 12.23.0, layout settings come from backend/pnpm-workspace.yaml
+pnpm install         # run in `backend/`; corepack runs the pinned pnpm 12.26.0, layout settings come from backend/pnpm-workspace.yaml
 pnpm run build       # in `rests/`: tsc -p tsconfig.json → dist/  (always run before pnpm start)
 pnpm run dev        # tsx watch src/server.ts (no dist needed)
-pnpm test           # jest (25 tests in 4 suites, ~2s, passes)
+pnpm test           # in `rests/` only — the workspace root has no scripts (§8.18): vitest run, 25 tests in 4 suites, ~0.2s, passes. From `backend/`: `pnpm -r test`
+pnpm run typecheck  # tsc -p tsconfig.test.json --noEmit — strict type-check of src + test; ts-jest is gone (§8.18)
 pnpm run lint       # eslint src test → green (0 problems)
 pnpm run lint:fix   # eslint src test --fix
 pnpm start          # prestart rebuilds dist, then node dist/server.js (§8.1)
-pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, jest.config.js, package.json, tsconfig.json, tsconfig.test.json
+pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, vitest.config.mts, package.json, tsconfig.json, tsconfig.test.json
 pnpm run format:check # prettier --check, exits 0 when every file is already formatted
 ```
 `backend/keycloak-api/` keeps `pnpm run gen:api` (openapi-generator-cli → `keycloak-api/src/api`) as reference tooling; nothing in `rests/` imports it (§8.16).
@@ -377,7 +394,7 @@ docker compose up -d           # db → keycloak → provision → backend → f
 docker compose logs -f keycloak provision
 docker compose exec keycloak /opt/keycloak/bin/kcadm.sh config credentials --server http://localhost:8080 --realm master --user admin --password admin
 ```
-Keycloak starts in about 12s. Only `backend` and `frontend` are built locally; `db`, `keycloak` and `provision` come straight from registry images. **I ran the stack during this handover**: Postgres came up healthy, Keycloak imported the realm (with the 12 scope warnings of §5), served the OIDC discovery document and reports **healthy** (the healthcheck fix in §8.11), so `provision` runs and grants the service account `view-users` (§5). `docker compose up -d db keycloak provision backend` — with the backend built from `backend/Dockerfile` — serves `/api/health` on 3000. The `frontend` image build is unblocked by the fixed pins (§8.2) but has not been run. Take the stack down with `docker compose down` (the `keycloak-db` volume keeps the imported realm; `docker compose down -v` resets it).
+Keycloak starts in about 12s. Only `backend` and `frontend` are built locally; `db`, `keycloak` and `provision` come straight from registry images. **I ran the stack during this handover**: Postgres came up healthy, Keycloak imported the realm (with the 12 scope warnings of §5), served the OIDC discovery document and reports **healthy** (the healthcheck fix in §8.11), so `provision` runs and grants the service account `view-users` (§5). `docker compose up -d db keycloak provision backend` — with the backend built from `backend/rests/Dockerfile` — serves `/api/health` on 3000. The `frontend` image build is unblocked by the fixed pins (§8.2) but has not been run. Take the stack down with `docker compose down` (the `keycloak-db` volume keeps the imported realm; `docker compose down -v` resets it).
 
 **Smoke test with curl (uses `myapp-cli`, password grant) — verified outputs:**
 ```bash
@@ -411,7 +428,7 @@ node -e "const p=process.argv[1].split('.')[1];console.log(JSON.parse(Buffer.fro
 | "scalable e-commerce platform targeting big government businesses" | Keycloak auth demo with two pages and three REST endpoints (§1) |
 | "backend: nodejs, postgres" | backend is Node/Express 5; PostgreSQL is **Keycloak's** datastore only, the application has no database (§4) |
 | "java, JavaEE" expertise | no Java code, no JavaEE stack anywhere in the repo |
-| "testing: jest" | Jest for the backend **and** Vitest for the frontend (§10) |
+| "testing: jest" | Vitest for the backend **and** Vitest for the frontend (§10) |
 | "angular … hooks patterns" | Angular 22 with signals, zoneless change detection, standalone components, functional guards — no lifecycle hooks (§10) |
 | "following angular best practices" | honored, but the frontend's dependency pins are incompatible with Angular 22 (§8.2) |
 | "deployment: docker" | correct and implemented: `docker-compose.yml` + two Dockerfiles (§3) |
@@ -424,7 +441,7 @@ AGENTS.md takes precedence over `avante.md`. If an AI agent is configured to rea
 
 ## 13. What I expected to do and did not (open work)
 
-**Done during the 2026-11/12 handover:** #1 healthcheck (§8.11), #2 the provision grant (§5, now `view-users`), #3 token mappers/scopes (§8.12), #4 frontend pins (§8.2), #5 `prestart` (§8.1), #6 git (§1), #7 login UX (§8.3), #8 `toUserProfile` (§8.13), #16 `keycloak.init()` (§8.15), and the OpenAPI refactor of every Admin REST call (§6, §8.16).
+**Done during the 2026-11/12 handover:** #1 healthcheck (§8.11), #2 the provision grant (§5, now `view-users`), #3 token mappers/scopes (§8.12), #4 frontend pins (§8.2), #5 `prestart` (§8.1), #6 git (§1), #7 login UX (§8.3), #8 `toUserProfile` (§8.13), #16 `keycloak.init()` (§8.15), the OpenAPI refactor of every Admin REST call (§6, §8.16), the Jest → Vitest migration of the backend suite (§8.18), and the compose Dockerfile pointer (§8.19).
 
 Remaining, in rough priority order:
 
@@ -432,7 +449,7 @@ Remaining, in rough priority order:
 2. **Assign alice and bob to the realm groups** (§8.6: add `"attributes": { "defaultGroup": ["users"] }` to the realm object in `infra/myapp-realm.json`) so `groups` is non-empty.
 3. **Decide on `groups`/`locale`** (§8.5) — group data is now real (the Admin API operation); if memberships should come from the token, request the optional scopes explicitly in `keycloak.login({ scope: 'microprofile-jwt organization' })`.
 4. **Add a backend healthcheck** to docker-compose (§8.10). Note that `/api/health` reports UP even when the Admin API is unusable (§5) — make the probe check the Admin API, not just token issuance.
-5. **Add integration tests**: the Jest suite now covers JWT verification, role middleware, profile shaping and the OpenAPI transport (`keycloak-api.spec.ts`), but nothing exercises `routes.ts` end-to-end, the error handler, or CORS. A `supertest` suite against `createApp()` with a stubbed Keycloak is the natural next step.
+5. **Add integration tests**: the Vitest suite covers JWT verification, role middleware, profile shaping and the hand-written Admin REST transport (`keycloak-api.spec.ts`), but nothing exercises `routes.ts` end-to-end, the error handler, or CORS. A `supertest` suite against `createApp()` with a stubbed Keycloak is the natural next step.
 6. **Correct the misleading comments** (§8.7) — `jwt.ts` and `login.component.spec.ts` treat `myapp-backend-audience` as a realm role.
 7. **Production hardening** (§9) — TLS, secrets out of the realm JSON, scoped admin privileges, remove `myapp-cli`.
 8. **Replace `atob` JWT decoding** (§8.9).
@@ -447,18 +464,20 @@ Remaining, in rough priority order:
 Status legend: **green** = I ran it and it passed; **BLOCKED** = I ran it and it fails today. Most of these were executed during this handover against a live stack; `jq`, `curl` and `psql` are installed on this machine, so the smoke test runs from the host.
 
 ```bash
-cd backend && pnpm install && pnpm run build && pnpm test   # green (23 tests, 4 suites)
-cd backend && pnpm exec tsc -p tsconfig.json --noEmit       # green
-cd backend && pnpm run gen:api                              # green, byte-identical to the committed .d.ts (§8.16)
-cd backend && pnpm run lint                                 # green (0 problems; generated .d.ts ignored, §8.17)
-cd backend && pnpm run format && pnpm run format:check      # green only after running format twice (§10 gotcha 2)
-cd backend && pnpm run build && pnpm exec tsc -p tsconfig.json --outDir /tmp/opencode-check && diff -r dist /tmp/opencode-check   # §8.1 staleness check, must be identical
+cd backend && pnpm install && pnpm -r run build && pnpm -r test   # green (25 tests, 4 suites, Vitest §8.18)
+cd backend/rests && pnpm exec tsc -p tsconfig.json --noEmit      # green
+cd backend/rests && pnpm run typecheck                           # green (strict type-check of src + test, §8.18)
+cd backend/keycloak-api && pnpm run gen:api                      # green, regenerates src/api (gitignored reference, §8.16)
+cd backend/rests && pnpm run lint                                # green (0 problems, §8.17)
+cd backend/rests && pnpm run format && pnpm run format:check     # green only after running format twice (§10 gotcha 2)
+cd backend/rests && pnpm run build && pnpm exec tsc -p tsconfig.json --outDir /tmp/opencode-check && diff -r dist /tmp/opencode-check   # §8.1 staleness check, must be identical
 cd frontend && pnpm install                                 # green (pins fixed, §8.2)
 cd frontend && pnpm run build                               # green
 cd frontend && pnpm test                                    # green (7 tests: 6 login + 1 user-info)
 cd frontend && pnpm run lint                                # green ("All files pass linting")
 cd frontend && pnpm run format:check                        # green (exit 0, all files formatted)
-cd backend && docker build -t myapp-backend .               # green (corepack + pnpm 12.23.0; container serves /api/health against a live Keycloak)
+cd backend && docker build -f rests/Dockerfile -t myapp-backend .   # green (corepack + pnpm 12.26.0, §8.19; container serves /api/health against a live Keycloak)
+docker compose build backend                                        # green (the dockerfile pointer in docker-compose.yml, §8.19)
 docker compose config                                   # green
 docker compose up -d db keycloak                            # keycloak imports the realm and reports healthy (§8.11 fixed)
 docker compose exec keycloak bash /opt/keycloak/healthcheck.sh   # exit 0 (the fixed probe, §8.11)

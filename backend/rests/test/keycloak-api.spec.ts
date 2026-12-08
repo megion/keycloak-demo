@@ -1,3 +1,4 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { config } from '../src/config';
 import {
   adminGet,
@@ -25,7 +26,7 @@ function stubResponse(status: number, body: unknown) {
 function stubFetch(responses: { status: number; body: unknown }[]) {
   const calls: { url: string; init: RequestInit }[] = [];
   let index = 0;
-  const mock = jest.fn(async (input: string, init?: RequestInit) => {
+  const mock = vi.fn(async (input: string, init?: RequestInit) => {
     calls.push({ url: input, init: init ?? {} });
     const response = responses[index] ?? { status: 200, body: [] };
     index += 1;

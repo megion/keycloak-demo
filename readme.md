@@ -18,16 +18,17 @@ both new and existing `myapp` realms. It uses the existing PostgreSQL volume.
   OIDC endpoints (token, discovery, JWKS) were never part of that spec and stay
   plain `fetch` calls.
 
-**Backend** (in `backend/rests/`):
+**Backend** (install in `backend/`, scripts in `backend/rests/`):
 ```bash
-pnpm install         # corepack runs the pinned pnpm 12.23.0; layout settings come from backend/pnpm-workspace.yaml
+pnpm install         # run in `backend/`; corepack runs the pinned pnpm 12.26.0; layout settings come from backend/pnpm-workspace.yaml
 pnpm run build       # tsc -p tsconfig.json → dist/  (always run before pnpm start)
 pnpm run dev        # tsx watch src/server.ts (no dist needed)
-pnpm test           # jest (25 tests in 4 suites, ~2s, passes)
+pnpm test           # vitest run (25 tests in 4 suites, ~0.2s, passes) — Vitest replaced Jest on 2026-12-08 (§8.18)
+pnpm run typecheck  # tsc -p tsconfig.test.json --noEmit — strict type-check of src + test
 pnpm run lint       # eslint src test → green (0 problems)
 pnpm run lint:fix   # eslint src test --fix
 pnpm start          # prestart rebuilds dist, then node dist/server.js (§8.1)
-pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, jest.config.js, package.json, tsconfig.json, tsconfig.test.json
+pnpm run format      # prettier --write: src/**/*.ts, test/**/*.ts, eslint.config.ts, vitest.config.mts, package.json, tsconfig.json, tsconfig.test.json
 pnpm run format:check # prettier --check, exits 0 when every file is already formatted
 ```
 

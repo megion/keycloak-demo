@@ -6,7 +6,9 @@
   "main": "src/api/index.ts",
   "scripts": {
     "clean:api": "rimraf src/api",
-    "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node"
+    "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node",
+    "format": "prettier --write src/**/*.ts eslint.config.ts package.json tsconfig.json",
+    "format:check": "prettier --check src/api/**/*.ts eslint.config.ts package.json tsconfig.json"
   },
   "dependencies": {},
   "devDependencies": {}

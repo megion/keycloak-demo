@@ -1,5 +1,6 @@
-import { requireRealmRole } from '../src/auth';
 import type { Request, Response, NextFunction } from 'express';
+import { describe, expect, it, vi } from 'vitest';
+import { requireRealmRole } from '../src/auth';
 
 /** Minimal stand-ins for Express Request/Response used by the middleware tests. */
 function fakeResponse() {
@@ -28,7 +29,7 @@ describe('requireRealmRole', () => {
       authClaims: { realmRoles: ['user', 'myapp-backend-audience'] },
     } as unknown as Request;
     const res = fakeResponse();
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
     await requireRealmRole('user')(req, res as unknown as Response, next);
     expect(next).toHaveBeenCalled();
     expect(res.statusCode).toBe(0);
@@ -39,7 +40,7 @@ describe('requireRealmRole', () => {
       authClaims: { realmRoles: ['myapp-backend-audience'] },
     } as unknown as Request;
     const res = fakeResponse();
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
     await requireRealmRole('admin')(req, res as unknown as Response, next);
     expect(next).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(403);
@@ -49,7 +50,7 @@ describe('requireRealmRole', () => {
   it('returns 401 when no claims are present', async () => {
     const req = {} as unknown as Request;
     const res = fakeResponse();
-    const next = jest.fn() as NextFunction;
+    const next = vi.fn() as NextFunction;
     await requireRealmRole('user')(req, res as unknown as Response, next);
     expect(res.statusCode).toBe(401);
     expect((res.body as { code: string }).code).toBe('unauthorized');
