@@ -28,7 +28,6 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@openapitools/openapi-generator-cli": "^2.44.0",
-    "@openapitools/openapi-generator-cli": "^2.44.0",
     "@types/cors": "^2.8.17",
     "@types/express": "^5.0.6",
     "@types/jest": "^29.5.12",
