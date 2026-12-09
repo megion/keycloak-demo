@@ -29,6 +29,7 @@ export default defineConfig([
       // The base rule does not understand TypeScript parameter properties (ApiError's
       // `public readonly status` / `public readonly code`), so the TS variant is used.
       'no-unused-vars': 'off',
+      '@typescript-eslint/ban-tslint-comment': 'off',
       '@typescript-eslint/no-unused-vars': [
         'error',
         // Unused function parameters are prefixed with `_` (e.g. errorHandler's `_next`),
