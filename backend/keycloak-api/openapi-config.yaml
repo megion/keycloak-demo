@@ -1,5 +1,3 @@
-# validateSpec: false
+validateSpec: false
 additionalProperties:
   allowUnicodeIdentifiers: true
-typeMappings: 
-  set: Array

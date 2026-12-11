@@ -6,7 +6,7 @@ import {
   ResponseError,
   type GroupRepresentation,
   type UserRepresentation,
-} from 'myapp-keycloak-api';
+} from '@myapp/keycloak-api';
 import { config } from './config';
 import { notFound, upstreamError } from './errors';
 

@@ -9,7 +9,7 @@
         "generatorName": "typescript-fetch",
         "openapiNormalizer": "REF_AS_PARENT_IN_ALLOF=true",
         "config": "./openapi-config.yaml",
-        "inputSpec": "./openapi.json",
+        "inputSpec": "../../openapi/openapi.json",
         "output": "src/api"
       }
     }

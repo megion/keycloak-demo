@@ -1,5 +1,6 @@
 node_modules/
 dist/
+.turbo
 .env
 # bookkeeping directory written by OpenAPI Generator on each `pnpm run gen:api`.
 .openapi-generator/

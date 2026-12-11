@@ -16,6 +16,12 @@ export default defineConfig([
   },
   {
     files: ['src/**/*.ts', 'test/**/*.ts'],
+    languageOptions: {
+      parserOptions: {
+        projectService: true, // или project: true / './tsconfig.json'
+        tsconfigRootDir: import.meta.dirname,
+      },
+    },
     extends: [
       eslint.configs.recommended,
       tseslint.configs.recommended,

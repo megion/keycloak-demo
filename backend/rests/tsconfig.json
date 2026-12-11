@@ -1,14 +1,9 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
     "module": "commonjs",
-    // TypeScript 6.0 rejects the "node" (node10) resolution as deprecated;
-    // "ignoreDeprecations" keeps the CommonJS module layout this package compiles to.
-    "moduleResolution": "node",
-    "ignoreDeprecations": "6.0",
+    "target": "esnext",
     "lib": ["ES2022", "DOM"],
     "outDir": "dist",
-    "rootDir": "src",
     "strict": true,
     "noUnusedLocals": true,
     "noUnusedParameters": true,
@@ -16,6 +11,6 @@
     "forceConsistentCasingInFileNames": true,
     "skipLibCheck": true
   },
-  "include": ["src"],
-  "exclude": ["dist", "node_modules", "test"]
+  "include": ["src", "test"],
+  "exclude": ["dist", "node_modules"]
 }

@@ -1,0 +1,17 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "gen:api": {
+      "inputs": [
+        "../../openapi/openapi.json",
+        "openapitools.json",
+        "openapi-config.yaml",
+        "./generators/**"
+      ],
+      "outputs": ["src/api/**"],
+      "outputLogs": "new-only",
+      "passThroughEnv": ["JAVA_HOME"]
+    }
+  }
+}

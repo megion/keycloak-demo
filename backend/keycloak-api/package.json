@@ -3,12 +3,15 @@
   "version": "1.0.0",
   "description": "MyApp API protected by Keycloak",
   "license": "MIT",
-  "main": "src/api/index.ts",
+  "main": "dist/js/index.js",
+  "types": "dist/types/index.d.ts",
   "scripts": {
+    "clean": "rimraf dist",
+    "build": "tsc -p tsconfig.json",
     "clean:api": "rimraf src/api",
-    "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node",
-    "format": "prettier --write src/**/*.ts eslint.config.ts package.json tsconfig.json",
-    "format:check": "prettier --check src/api/**/*.ts eslint.config.ts package.json tsconfig.json"
+    "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node && pnpm format:api",
+    "format:api": "prettier --write --ignore-path ../.prettierignore \"src/api/**/*.ts\"",
+    "lint": "eslint src"
   },
   "dependencies": {},
   "devDependencies": {}

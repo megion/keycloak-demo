@@ -57,9 +57,10 @@ async function main(): Promise<void> {
   });
 }
 
-if (require.main === module) {
-  main().catch((err) => {
-    logger.error(err, 'Backend failed to start');
-    process.exit(1);
-  });
-}
+main();
+// if (require.main === module) {
+// main().catch((err) => {
+//   logger.error(err);
+//   process.exit(1);
+// });
+// }

@@ -6,7 +6,8 @@ import {
   buildUserInfo,
   fetchUserProfile,
   toUserProfile,
-} from './keycloak-admin';
+  listGroups,
+} from './keycloak-admin2';
 
 /**
  * REST routes of the MyApp backend.
@@ -30,6 +31,10 @@ apiRouter.get(
     const claims = req.authClaims!;
     const profile = await fetchUserProfile(claims.sub as string);
 
+    const groups = await listGroups();
+    console.log('groups', groups);
+    console.log('profile.groups', profile.groups);
+
     // FIXME: +++ remove old code
     // const groups = (await listGroups()).filter(
     //   (group) =>
@@ -41,7 +46,8 @@ apiRouter.get(
     // Keycloak puts `groups` in the JWT only under the optional microprofile-jwt
     // scope (§8.5), which the SPA does not request, so the memberships come from
     // the Admin REST endpoint `…/users/{user-id}/groups`.
-    res.json(buildUserInfo(claims, profile, profile.groupMembers));
+    // res.json(buildUserInfo(claims, profile, profile.groupMembers));
+    res.json(buildUserInfo(claims, profile, groups));
   },
 );
 

@@ -17,14 +17,38 @@ export interface OpenIdConfig {
 /** Cache of the OpenID discovery document (it changes only on Keycloak restart). */
 let openIdCache: OpenIdConfig | null = null;
 
+export async function tracedFetch(
+  input: string | URL | Request,
+  init?: RequestInit,
+) {
+  const trace = {};
+  Error.captureStackTrace(trace, tracedFetch);
+  //
+  try {
+    return await fetch(input, init);
+  } catch (err) {
+    if (err instanceof Error) {
+      const callerLines =
+        (trace as Error).stack?.split('\n').slice(1).join('\n') ?? '';
+      const causeStack =
+        err.cause instanceof Error ? `\nCaused by: ${err.cause.stack}` : '';
+      err.stack = `${err.name}: ${err.message}\n${callerLines}${causeStack}`;
+    }
+    throw err;
+  }
+}
+
 /** Loads (and caches) Keycloak's OpenID discovery document for the configured realm. */
 export async function loadOpenIdConfig(): Promise<OpenIdConfig> {
   if (openIdCache) {
     return openIdCache;
   }
-  const response = await fetch(
+
+  console.log('start load keycloak config');
+  const response = await tracedFetch(
     `${config.keycloakUrl}/realms/${config.realm}/.well-known/openid-configuration`,
   );
+
   if (!response.ok) {
     throw upstreamError(
       `OpenID discovery request failed with HTTP ${response.status}`,
