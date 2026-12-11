@@ -2,16 +2,21 @@
   "$schema": "https://turbo.build/schema.json",
   "extends": ["//"],
   "tasks": {
-    "gen:api": {
+    // eslint.config.ts ignores src/api/** (generated code is not linted), so the generated
+    // client is excluded from the lint hash: regenerating it must not force a lint run.
+    "lint": {
       "inputs": [
-        "../../openapi/openapi.json",
-        "openapitools.json",
-        "openapi-config.yaml",
-        "./generators/**"
-      ],
-      "outputs": ["src/api/**"],
-      "outputLogs": "new-only",
-      "passThroughEnv": ["JAVA_HOME"]
+        "src/**/*.ts",
+        "!src/api/**",
+        "eslint.config.ts",
+        "tsconfig.json",
+        "package.json"
+      ]
+    },
+    // tsc compiles src/**, which includes the vendored generated client in src/api/**.
+    // src/api/** is gitignored, so it has to be hashed explicitly to keep dist/ from going stale.
+    "build": {
+      "inputs": ["src/**", "tsconfig.json", "package.json"]
     }
   }
 }

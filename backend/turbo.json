@@ -1,25 +1,56 @@
 {
   "$schema": "https://turborepo.dev/schema.json",
+  // Files that affect every task in the workspace: Prettier's config is read by the
+  // `prettier/prettier` ESLint rule, and the lockfile plus the workspace settings pin
+  // the toolchain (eslint, typescript, vitest) that lint, test and build run on.
+  "globalDependencies": [
+    ".prettierrc.mjs",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml"
+  ],
   "tasks": {
+    // build compiles src with tsc (tsconfig.prod.json in rests, tsconfig.json in keycloak-api).
+    // lint and test are prerequisites, but they only re-execute when the code they consume changes.
     "build": {
       "dependsOn": ["^build", "lint", "test", "gen:api"],
+      "inputs": ["src/**", "tsconfig*.json", "package.json"],
       "outputs": ["dist/**"],
       "outputLogs": "new-only"
     },
+    // gen:api regenerates src/api from the vendored Keycloak Admin REST OpenAPI spec. The globs
+    // are relative to each package: only keycloak-api has these files, so the gen:api node in
+    // rests has an empty range and its hash stays stable (build depends on it, so a whole-package
+    // range there would force tsc to re-run on any file change).
     "gen:api": {
+      "inputs": [
+        "openapitools.json",
+        "openapi-config.yaml",
+        "generators/**",
+        "../../openapi/openapi.json"
+      ],
       "outputs": ["src/api/**"],
       "outputLogs": "new-only",
       "passThroughEnv": ["JAVA_HOME"]
     },
+    // vitest bundles src and the test suites with esbuild; the suites are fakes, no live Keycloak (§10).
     "test": {
       "dependsOn": ["^build"],
+      "inputs": ["src/**", "test/**", "vitest.config.mts", "package.json"],
       "outputLogs": "new-only",
       "outputs": []
     },
+    // eslint lints src and test; the config file itself and the tsconfigs (projectService is
+    // type-aware) belong to the run, deployment files (Dockerfile, .env.example) do not.
     "lint": {
+      "inputs": [
+        "src/**",
+        "test/**",
+        "eslint.config.ts",
+        "tsconfig*.json",
+        "package.json"
+      ],
       "outputLogs": "new-only",
       "outputs": []
     }
-  },
-  "globalDependencies": ["eslint.config.ts"]
+  }
 }
