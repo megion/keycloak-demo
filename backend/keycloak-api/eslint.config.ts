@@ -18,7 +18,7 @@ export default defineConfig([
     files: ['src/**/*.ts', 'test/**/*.ts', 'scripts/**/*.mts'],
     languageOptions: {
       parserOptions: {
-        projectService: true, // или project: true / './tsconfig.json'
+        projectService: true, // type-aware linting: ESLint resolves the tsconfig for each file
         tsconfigRootDir: import.meta.dirname,
       },
     },

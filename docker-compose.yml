@@ -56,11 +56,12 @@ services:
       - ./infra/provision-keycloak.sh:/opt/keycloak/provision.sh:ro
 
   backend:
-    # The package lives in backend/rests/, so its Dockerfile is not at the
-    # context root; docker-compose has to name it explicitly.
+    # The Dockerfile lives in backend/rests/, so it has to be named explicitly; the
+    # context is the repository root because the backend runs on @myapp/keycloak-api,
+    # the OpenAPI client generated from the vendored spec openapi/openapi.json.
     build:
-      context: ./backend
-      dockerfile: rests/Dockerfile
+      context: .
+      dockerfile: backend/rests/Dockerfile
     depends_on:
       provision:
         condition: service_completed_successfully

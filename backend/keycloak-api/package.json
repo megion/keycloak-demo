@@ -11,6 +11,8 @@
     "clean:api": "rimraf src/api",
     "gen:api": "pnpm clean:api && openapi-generator-cli generate --generator-key ts-node && pnpm format:api",
     "format:api": "prettier --write --ignore-path ../.prettierignore \"src/api/**/*.ts\"",
+    "format": "prettier --write --ignore-path ../.prettierignore \"src/**/*.ts\" eslint.config.ts package.json tsconfig.json turbo.json openapitools.json openapi-config.yaml",
+    "format:check": "prettier --check --ignore-path ../.prettierignore \"src/**/*.ts\" eslint.config.ts package.json tsconfig.json turbo.json openapitools.json openapi-config.yaml",
     "lint": "eslint src"
   },
   "dependencies": {},

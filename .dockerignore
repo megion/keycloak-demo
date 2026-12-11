@@ -1,0 +1,17 @@
+# Docker build context hygiene. The backend build context is the repository root
+# (docker-compose.yml); it needs the backend workspace, the vendored OpenAPI spec and
+# the frontend package only for its own build. Generated and build output is rebuilt
+# inside the image: keycloak-api/src/api is produced by `pnpm run gen:api` in the build
+# stage (§8.16), dist/ is produced by tsc, so none of it belongs in the context.
+frontend/node_modules/
+frontend/dist/
+frontend/.angular/
+backend/node_modules/
+backend/rests/node_modules/
+backend/keycloak-api/node_modules/
+backend/keycloak-api/src/api/
+backend/keycloak-api/dist/
+backend/rests/dist/
+openapi/node_modules/
+**/.turbo/
+**/node_modules/

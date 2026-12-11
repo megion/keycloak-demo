@@ -16,8 +16,8 @@
     "build2": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint src test",
     "lint:fix": "eslint src test --fix",
-    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" eslint.config.ts vitest.config.mts package.json tsconfig.json tsconfig.test.json",
-    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" eslint.config.ts vitest.config.mts package.json tsconfig.json tsconfig.test.json"
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\" eslint.config.ts vitest.config.mts package.json tsconfig.json tsconfig.prod.json",
+    "format:check": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" eslint.config.ts vitest.config.mts package.json tsconfig.json tsconfig.prod.json"
   },
   "dependencies": {
     "cors": "^2.8.5",

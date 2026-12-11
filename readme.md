@@ -16,6 +16,7 @@ both new and existing `myapp` realms. It uses the existing PostgreSQL volume.
 docker compose up --build            # db → keycloak → provision → backend → frontend
 docker compose up -d --build backend # reload backend docker after change backend code
 ```
+The `backend` image is built from the **repository root** (`docker-compose.yml`: `context: .`, `dockerfile: backend/rests/Dockerfile`) because the build needs `openapi/openapi.json`: the build stage installs `openjdk17-jre-headless` and runs `pnpm --filter @myapp/keycloak-api run gen:api` (the vendored generator jar `backend/keycloak-api/generators/7.28.0.jar` works offline) plus `build`, and the runtime stage copies both `keycloak-api/dist/` and `rests/dist/`. The base image is pinned to `node:24.18-alpine` to match `engines.node`/`engines.pnpm` in `backend/package.json`, and a root `.dockerignore` keeps `node_modules`, `dist/`, `.angular/`, `.turbo/` and `keycloak-api/src/api/` out of the context (AGENTS.md §8.21).
 
 **Frontend development**:
 
