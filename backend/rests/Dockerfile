@@ -8,20 +8,15 @@
 # today), which pnpm rejects with ERR_PNPM_UNSUPPORTED_ENGINE.
 FROM node:24.18-alpine AS build
 WORKDIR /app/backend
-COPY backend/pnpm-workspace.yaml backend/package.json backend/pnpm-lock.yaml backend/.prettierrc.mjs backend/.prettierignore ./
+COPY backend/pnpm-workspace.yaml backend/package.json backend/pnpm-lock.yaml backend/turbo.json backend/.prettierrc.mjs backend/.prettierignore ./
 COPY backend/keycloak-api ./keycloak-api
 COPY backend/rests ./rests
 COPY openapi/openapi.json /app/openapi/openapi.json
 RUN corepack enable && pnpm install --frozen-lockfile
 # openapi-generator-cli runs the Java generator jar (backend/keycloak-api/generators/7.28.0.jar,
 # vendored in git), so the build stage installs a JRE — node:24.18-alpine ships without Java.
-# gen:api writes keycloak-api/src/api (gitignored on the host, §8.16); build:api compiles it
-# into dist/js + dist/types; rests compiles last, so src/keycloak-admin2.ts resolves the
-# workspace package.
 RUN apk add --no-cache openjdk17-jre-headless \
-    && pnpm --filter @myapp/keycloak-api run gen:api \
-    && pnpm --filter @myapp/keycloak-api run build \
-    && pnpm --filter @myapp/backend-rests run build
+    && pnpm build
 
 FROM node:24.18-alpine
 WORKDIR /app/backend
